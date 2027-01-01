@@ -7,6 +7,24 @@ on:
     branches: [main, develop]
 
 jobs:
+  security:
+    name: Security & Secret Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check no tracked .env or client_secret files exist
+        run: |
+          if git ls-files | grep -E '(^\.env$|^\.env\.local$|client_secret_.*\.json$|\.pem$|\.p12$)'; then
+            echo "Forbidden secret file tracked in Git!"
+            exit 1
+          fi
+      - name: Check no plaintext AWS keys or Supabase service-role tokens committed
+        run: |
+          if git grep -nE 'AKIA[0-9A-Z]{16}|sb_secret_|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY' -- ':!.github/workflows/ci.yml'; then
+            echo "Potential hardcoded credential detected!"
+            exit 1
+          fi
+
   backend:
     name: Backend (Python + FastAPI + Pytest)
     runs-on: ubuntu-latest

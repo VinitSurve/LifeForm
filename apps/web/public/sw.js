@@ -23,8 +23,15 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== "GET") return;
-  // Never intercept API, Supabase auth, or dynamic medical data requests
-  if (url.pathname.startsWith("/api/") || url.hostname.includes("supabase.co")) return;
+  // Never intercept API, auth providers, or S3 encrypted backup requests
+  if (
+    url.pathname.startsWith("/api/") ||
+    url.hostname.includes("supabase.co") ||
+    url.hostname.includes("amazoncognito.com") ||
+    url.hostname.includes("amazonaws.com")
+  ) {
+    return;
+  }
 
   if (url.origin === self.location.origin && (SHELL_ASSETS.includes(url.pathname) || url.pathname.startsWith("/assets/"))) {
     event.respondWith(
