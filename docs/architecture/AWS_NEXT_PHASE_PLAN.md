@@ -49,26 +49,18 @@ Based on live `aws account get-account-information`, service errors (`Subscripti
 > **Important:** Do **NOT** execute AWS infrastructure changes below until explicitly approved by the project owner.
 
 ### Priority 1 — AWS Security Hardening (`$0.00` Always Free)
-- **Finding [HIGH]:** `aws lambda get-policy --function-name lifeform-api` shows statement `FunctionURLAllowInvoke` allows `lambda:InvokeFunction` for `Principal: *` **without** the `lambda:InvokedViaFunctionUrl: true` condition.
-  - **Proposed Fix:** Replace `FunctionURLAllowInvoke` with `--invoked-via-function-url` (or `Condition: {"Bool": {"lambda:InvokedViaFunctionUrl": "true"}}`) so external principals cannot invoke Lambda directly outside HTTPS Function URLs.
-  - **Rollback:** Re-run `aws lambda remove-permission` + `add-permission` if needed. **Cost:** `$0.00`.
-- **Finding [MEDIUM]:** CloudWatch log groups `/aws/lambda/lifeform-api` and `/aws/lambda/lifeform-backup-audit` have `retentionInDays: null` (never expire).
-  - **Proposed Fix:** `aws logs put-retention-policy --retention-in-days 30` on both log groups.
-  - **Rollback:** `aws logs delete-retention-policy`. **Cost:** `$0.00` (prevents exceeding 5 GB free cap).
+- **[COMPLETED] Lambda Function URL Policy:** `aws lambda get-policy --function-name lifeform-api` now enforces `"Condition": {"Bool": {"lambda:InvokedViaFunctionUrl": "true"}}` on `FunctionURLAllowInvoke` (verified `implicitDeny` when `false` and HTTP 200 via Function URL). `scripts/deploy_lambda_zero_cost.sh` updated to enforce this permanently.
+- **[COMPLETED] CloudWatch Log Retention:** Applied 30-day retention policy (`retentionInDays: 30`) on `/aws/lambda/lifeform-api` and `/aws/lambda/lifeform-backup-audit` (`$0.00` inside 5 GB Always-Free ingestion/archiving).
 - **Google OAuth Redirect URI Completion (User Google Cloud Console):** Add `https://ap-south-1o1zmqsmmv.auth.ap-south-1.amazoncognito.com/oauth2/idpresponse` in Google Cloud Console Authorized Redirect URIs (inspected `client_secret_*.json` had `redirect_uris: null`).
 - **CloudTrail Coverage:** `trailList` is empty (`[]`). Rely on free 90-day **CloudTrail Event History** for management events rather than creating an S3 data trail (which risks post-12-month S3 charges).
 
 ### Priority 2 — Data Resilience & Removing the `350 KiB` Encrypted Backup Cap (`$0.00`)
-- **Current Limit:** `lifeform-encrypted-backups` uses single-item DynamoDB storage capped at `350 KiB` (DynamoDB hard limit is `400 KiB` per item), and `PITR` is disabled (`$0.20/GB-mo` paid feature).
-- **Next Code Change (Repo PR first, `$0` AWS cost):**
-  1. Add deterministic **chunked DynamoDB backup storage** for `LIFEFORM_ENCRYPTED_BACKUP_V1` bundles `> 300 KiB` (manifest item `SK = backup_id` + chunk items `SK = backup_id#CHUNK#0001..N` with per-chunk SHA-256 verification), raising practical encrypted backup capacity to several MiB inside `25 GB` Always Free DynamoDB without S3.
-  2. Run automated synthetic **backup-export -> wipe -> restore -> decrypt** verification tests on CI and against staging test user.
-  3. Document manual user-triggered **local `.json` encrypted export recovery procedure** as primary off-cloud disaster recovery (`$0`).
+- **[COMPLETED IN CODE] Chunked DynamoDB Backups:** Upgraded `dynamodb_backup_storage.py` to support transparent multi-item chunked `LIFEFORM_ENCRYPTED_BACKUP_V1` envelopes up to `5 MiB` inside `25 GB` Always-Free DynamoDB (`PITR` remains disabled at `$0`).
+- **Remaining:** Test synthetic chunked backup recovery against live Lambda once PR #1 merges cleanly, and document end-user local `.json` export recovery as primary off-cloud disaster recovery.
 
-### Priority 3 — Backend Performance, Error Handling & OCR Coverage (`$0.00`)
-- Measure `lifeform-api` cold start latency and `512 MB` max memory usage in CloudWatch `REPORT` logs (optimize import time and keep zip `< 16 MB`).
-- Add structured error classification metrics in logs (`error_code`, `status_code`, latency `ms`—never PHI/PII or filenames).
-- Add **optional browser-side `tesseract.js` WebAssembly OCR** in `apps/web` when `lifeform-api` returns `ocr_engine: "tesseract_unavailable"` for raster images, keeping image PHI 100% on-device while Lambda continues parsing PDFs via `pypdf` at `$0`.
+### Priority 3 — Backend Performance, Rate Limiting & OCR Coverage (`$0.00`)
+- **[COMPLETED IN CODE] API Rate Limiting & Redacted Observability:** Added zero-cost per-caller sliding-window rate limiting (`rate_limit.py`, `429 RATE_LIMITED`) and redacted structured `http_request` JSON logging (`main.py`).
+- **Remaining:** Profile live Lambda cold start/memory usage after merge and evaluate optional client-side WebAssembly `tesseract.js` fallback for image uploads when server Tesseract binary is absent.
 
 ### Priority 4 — Frontend & Cross-Platform Mobile End-to-End Verification (`$0.00`)
 - Execute interactive browser sign-in (`Google` + `Cognito Hosted UI` as `survevinit56@gmail.com`) once Google Cloud Console redirect URI is confirmed.

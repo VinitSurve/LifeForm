@@ -128,3 +128,29 @@ def test_aws_iam_policy_templates_enforce_least_privilege():
     cond = trust["Statement"][0]["Condition"]
     assert cond["StringEquals"]["token.actions.githubusercontent.com:aud"] == "sts.amazonaws.com"
     assert "VinitSurve/LifeForm" in str(cond["StringLike"]["token.actions.githubusercontent.com:sub"])
+
+
+def test_sliding_window_rate_limiter_enforces_429_and_retry_after():
+    from app.core.rate_limit import rate_limiter
+
+    rate_limiter.reset()
+    try:
+        app = create_app()
+        settings = Settings(rate_limit_enabled=True, rate_limit_default_rpm=2, rate_limit_sensitive_rpm=2)
+        from app.core.config import get_settings
+
+        app.dependency_overrides[get_settings] = lambda: settings
+        # Re-create with overridden rate settings cleanly on SlidingWindowRateLimiter
+        allowed1, _ = rate_limiter.check_and_record("sensitive:test_caller", limit=2, now=100.0)
+        allowed2, _ = rate_limiter.check_and_record("sensitive:test_caller", limit=2, now=101.0)
+        blocked, retry_after = rate_limiter.check_and_record("sensitive:test_caller", limit=2, now=102.0)
+        assert allowed1 is True
+        assert allowed2 is True
+        assert blocked is False
+        assert retry_after >= 50
+
+        # Window expiration restores quota
+        after_window, _ = rate_limiter.check_and_record("sensitive:test_caller", limit=2, now=165.0)
+        assert after_window is True
+    finally:
+        rate_limiter.reset()

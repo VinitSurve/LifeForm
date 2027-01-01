@@ -138,13 +138,19 @@ aws lambda add-permission \
   --function-url-auth-type NONE \
   --no-cli-pager >/dev/null 2>&1 || true
 
+# Enforce lambda:InvokedViaFunctionUrl=true so external callers cannot invoke Lambda directly outside Function URLs
 aws lambda add-permission \
   --region "${REGION}" \
   --function-name "${API_FN}" \
   --statement-id FunctionURLAllowInvoke \
   --action lambda:InvokeFunction \
   --principal "*" \
+  --invoked-via-function-url \
   --no-cli-pager >/dev/null 2>&1 || true
+
+for lg in "/aws/lambda/${API_FN}" "/aws/lambda/${AUDIT_FN}"; do
+  aws logs put-retention-policy --log-group-name "${lg}" --retention-in-days 30 --region "${REGION}" --no-cli-pager 2>/dev/null || true
+done
 
 FUNCTION_URL="$(aws lambda get-function-url-config --region "${REGION}" --function-name "${API_FN}" --query FunctionUrl --output text)"
 echo "LAMBDA_FUNCTION_URL=${FUNCTION_URL}"

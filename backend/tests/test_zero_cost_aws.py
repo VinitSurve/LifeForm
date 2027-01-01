@@ -112,6 +112,9 @@ class _FakeDynamoTable:
             def __exit__(self, exc_type, exc_val, exc_tb):
                 return False
 
+            def put_item(self, Item: dict):  # noqa: N803
+                table.put_item(Item=Item)
+
             def delete_item(self, Key: dict):  # noqa: N803
                 table.delete_item(Key=Key)
 
@@ -399,3 +402,44 @@ def test_cognito_scope_supports_pkce_openid_and_srp_admin(monkeypatch):
     with pytest.raises(LifeFormError) as exc:
         _auth.verify_cognito_jwt(bad_tok, settings)
     assert exc.value.status_code == 403
+
+
+def test_dynamodb_backup_chunked_large_bundle_roundtrips_and_deletes(monkeypatch):
+    fake_table = _FakeDynamoTable(("user_id", "backup_id"), "lifeform-encrypted-backups")
+    monkeypatch.setattr(dynamodb_backup_storage, "_get_table", lambda _s: (fake_table, "lifeform-encrypted-backups"))
+    settings = Settings(
+        storage_provider="dynamodb_encrypted_backup",
+        dynamodb_backup_table="lifeform-encrypted-backups",
+    )
+    uid = "11111111-1111-1111-1111-111111111111"
+    # Exceed 280 KiB chunk threshold -> forces 3 chunks (~600 KiB JSON)
+    large_cipher = [42] * 210_000
+    envelope = json.dumps(
+        {
+            "format": "LIFEFORM_ENCRYPTED_BACKUP_V1",
+            "cipher": "AES-256-GCM",
+            "kdf": "PBKDF2-SHA256-250000",
+            "salt": [1, 2, 3],
+            "iv": [4, 5, 6],
+            "ciphertext": large_cipher,
+        }
+    ).encode("utf-8")
+    assert len(envelope) > dynamodb_backup_storage.CHUNK_SIZE_CHARS
+    digest_b64 = base64.b64encode(hashlib.sha256(envelope).digest()).decode("ascii")
+
+    saved = dynamodb_backup_storage.put_encrypted_backup_blob(
+        settings, uid, "large_vault_2027", envelope, expected_sha256_b64=digest_b64
+    )
+    assert saved["chunk_count"] >= 2
+
+    # Listing returns only manifest entry, never internal chunk rows
+    listed = dynamodb_backup_storage.list_dynamodb_encrypted_backups(settings, uid)
+    assert [i["backup_id"] for i in listed] == ["large_vault_2027"]
+
+    # Download reassembles chunks and validates SHA-256 digest
+    restored = dynamodb_backup_storage.get_encrypted_backup_blob(settings, uid, "large_vault_2027")
+    assert restored.encode("utf-8") == envelope
+
+    # Delete removes manifest and every chunk item cleanly
+    dynamodb_backup_storage.delete_dynamodb_encrypted_backup(settings, uid, "large_vault_2027")
+    assert fake_table.items == {}

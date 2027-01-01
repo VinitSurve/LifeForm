@@ -16,7 +16,7 @@
 ## 2. Known Tracked Exceptions & Review Rules
 
 1. **GitHub Actions Action Pinning:** Every workflow action in `.github/workflows/` is pinned to an immutable 40-character commit SHA.
-2. **CodeQL Swift Coverage:** Supported via `swift build` on `macos-latest` for `apps/ios/Package.swift`; native Xcode target schemes in `LifeFormIOS.xcodeproj` still require Xcode build verification when UI targets change.
+2. **CodeQL Swift Coverage:** Supported via `swift build --target LifeFormCoreVerify` on `macos-latest` (covering `LifeFormCore`: PKCE OAuth, CryptoKit Keychain vault, analytics, and simulator models). Native iOS Xcode UI target schemes (`LifeFormIOS.xcodeproj`) still require Xcode build verification when UI targets change.
 3. **Pillow `CVE-2026-137940` (Tracked Exception):**
    - `pip-audit` detected `pillow 13.0.0` (`CVE-2026-137940`: integer divide/modulo crash in `PIL.ImageMath` on crafted mode-`I` TIFFs; `fix_versions: []`).
    - Mitigation in place: LIFEFORM `ocr.py` never invokes `ImageMath` and caps decoded pixels at `Image.MAX_IMAGE_PIXELS = 25_000_000`. Remove `--ignore-vuln CVE-2026-137940` from `security-scan.yml` as soon as Pillow publishes a patched release.

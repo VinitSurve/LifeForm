@@ -1,11 +1,9 @@
 """Always-Free Amazon DynamoDB encrypted vault backup storage adapter.
 
-Why DynamoDB alongside S3?
-- Amazon S3 includes only a 12-month introductory free tier (5 GB), after which charges apply.
-- Amazon DynamoDB provides 25 GB storage + 25 WCU / 25 RCU permanently Always Free (₹0/month).
-- Identical client-side security boundary applies: plaintext medical payloads are rejected;
-  only `LIFEFORM_ENCRYPTED_BACKUP_V1` (PBKDF2-SHA256 + AES-256-GCM) ciphertext verified by
-  SHA-256 digest is stored strictly partitioned by authenticated Cognito `user_id`.
+Supports both compact single-item encrypted envelopes (<= 280 KiB) and transparent
+multi-item chunked envelopes (up to 5 MiB) inside the permanent 25 GB Always-Free DynamoDB tier.
+Plaintext medical payloads are strictly rejected; only `LIFEFORM_ENCRYPTED_BACKUP_V1`
+(PBKDF2-SHA256 + AES-256-GCM) ciphertext verified by SHA-256 digest is persisted.
 """
 
 from __future__ import annotations
@@ -29,7 +27,8 @@ from app.services.aws_storage import (
     verify_encrypted_envelope_declaration,
 )
 
-MAX_DYNAMODB_ENCRYPTED_BACKUP_BYTES = 350 * 1024  # Safe single-item cap under 400 KiB limit
+MAX_DYNAMODB_ENCRYPTED_BACKUP_BYTES = 5 * 1024 * 1024  # 5 MiB cap (chunked into <=280 KiB DynamoDB items)
+CHUNK_SIZE_CHARS = 280 * 1024
 
 
 def _get_table(settings: Settings):
@@ -95,7 +94,6 @@ def _emit_redacted_audit(
         }
         client.invoke(FunctionName=fn_name, InvocationType="Event", Payload=json.dumps(payload).encode("utf-8"))
     except Exception:
-        # Audit event failure must never break client backup operations or leak payload info
         pass
 
 
@@ -128,6 +126,14 @@ def validate_dynamodb_presign_request(
         "sha256_b64": sha256_norm,
         "signed_content_length_bytes": content_length_bytes,
     }
+
+
+def _delete_backup_chunks(table, safe_user: str, safe_backup: str, chunk_count: int) -> None:
+    if chunk_count <= 0:
+        return
+    with table.batch_writer() as batch:
+        for idx in range(chunk_count):
+            batch.delete_item(Key={"user_id": safe_user, "backup_id": f"{safe_backup}#CHUNK#{idx:04d}"})
 
 
 def put_encrypted_backup_blob(
@@ -171,17 +177,54 @@ def put_encrypted_backup_blob(
     table, table_name = _get_table(settings)
     now = datetime.now(timezone.utc).isoformat()
     object_key = f"backups/{safe_user}/{safe_backup}.lifeform-enc.json"
-    table.put_item(
-        Item={
-            "user_id": safe_user,
-            "backup_id": safe_backup,
-            "object_key": object_key,
-            "envelope_json": raw_text,
-            "size_bytes": len(raw_bytes),
-            "sha256_b64": actual_sha_b64,
-            "updated_at": now,
-        }
-    )
+
+    prev_item = table.get_item(Key={"user_id": safe_user, "backup_id": safe_backup}).get("Item")
+    prev_chunks = int(prev_item.get("chunk_count", 0)) if prev_item else 0
+
+    if len(raw_text) <= CHUNK_SIZE_CHARS:
+        table.put_item(
+            Item={
+                "user_id": safe_user,
+                "backup_id": safe_backup,
+                "object_key": object_key,
+                "envelope_json": raw_text,
+                "chunk_count": 0,
+                "size_bytes": len(raw_bytes),
+                "sha256_b64": actual_sha_b64,
+                "updated_at": now,
+            }
+        )
+        if prev_chunks > 0:
+            _delete_backup_chunks(table, safe_user, safe_backup, prev_chunks)
+    else:
+        chunks = [raw_text[i : i + CHUNK_SIZE_CHARS] for i in range(0, len(raw_text), CHUNK_SIZE_CHARS)]
+        with table.batch_writer() as batch:
+            for idx, chunk_str in enumerate(chunks):
+                batch.put_item(
+                    Item={
+                        "user_id": safe_user,
+                        "backup_id": f"{safe_backup}#CHUNK#{idx:04d}",
+                        "chunk_of": safe_backup,
+                        "chunk_index": idx,
+                        "chunk_data": chunk_str,
+                    }
+                )
+        table.put_item(
+            Item={
+                "user_id": safe_user,
+                "backup_id": safe_backup,
+                "object_key": object_key,
+                "chunk_count": len(chunks),
+                "size_bytes": len(raw_bytes),
+                "sha256_b64": actual_sha_b64,
+                "updated_at": now,
+            }
+        )
+        if prev_chunks > len(chunks):
+            with table.batch_writer() as batch:
+                for idx in range(len(chunks), prev_chunks):
+                    batch.delete_item(Key={"user_id": safe_user, "backup_id": f"{safe_backup}#CHUNK#{idx:04d}"})
+
     _emit_redacted_audit(settings, "ObjectCreated:Put", safe_user, safe_backup, len(raw_bytes), actual_sha_b64)
     return {
         "bucket": table_name,
@@ -189,6 +232,7 @@ def put_encrypted_backup_blob(
         "backup_id": safe_backup,
         "size_bytes": len(raw_bytes),
         "sha256_b64": actual_sha_b64,
+        "chunk_count": 0 if len(raw_text) <= CHUNK_SIZE_CHARS else (len(raw_text) + CHUNK_SIZE_CHARS - 1) // CHUNK_SIZE_CHARS,
     }
 
 
@@ -196,9 +240,25 @@ def get_encrypted_backup_blob(settings: Settings, user_id: str, backup_id: str) 
     safe_user = sanitize_user_prefix(user_id)
     safe_backup = _validate_backup_id(backup_id)
     table, _ = _get_table(settings)
-    res = table.get_item(Key={"user_id": safe_user, "backup_id": safe_backup})
-    item = res.get("Item")
-    if not item or not item.get("envelope_json"):
+    item = table.get_item(Key={"user_id": safe_user, "backup_id": safe_backup}).get("Item")
+    if not item:
+        raise LifeFormError(404, "NOT_FOUND", "Encrypted backup not found for authenticated user.")
+
+    chunk_count = int(item.get("chunk_count", 0))
+    if chunk_count > 0:
+        parts: list[str] = []
+        for idx in range(chunk_count):
+            c_item = table.get_item(Key={"user_id": safe_user, "backup_id": f"{safe_backup}#CHUNK#{idx:04d}"}).get("Item")
+            if not c_item or "chunk_data" not in c_item:
+                raise LifeFormError(500, "INTERNAL_ERROR", "Encrypted backup chunk integrity check failed.")
+            parts.append(str(c_item["chunk_data"]))
+        assembled = "".join(parts)
+        actual_sha = base64.b64encode(hashlib.sha256(assembled.encode("utf-8")).digest()).decode("ascii")
+        if item.get("sha256_b64") and actual_sha != str(item["sha256_b64"]):
+            raise LifeFormError(500, "INTERNAL_ERROR", "Encrypted backup digest verification failed.")
+        return assembled
+
+    if not item.get("envelope_json"):
         raise LifeFormError(404, "NOT_FOUND", "Encrypted backup not found for authenticated user.")
     return str(item["envelope_json"])
 
@@ -208,9 +268,13 @@ def list_dynamodb_encrypted_backups(settings: Settings, user_id: str) -> list[di
     table, _ = _get_table(settings)
     res = table.query(
         KeyConditionExpression=Key("user_id").eq(safe_user),
-        ProjectionExpression="backup_id, object_key, size_bytes, updated_at, sha256_b64",
+        ProjectionExpression="backup_id, object_key, size_bytes, updated_at, sha256_b64, chunk_of",
     )
-    items = sorted(res.get("Items", []), key=lambda i: str(i.get("updated_at", "")), reverse=True)
+    manifests = [
+        item for item in res.get("Items", [])
+        if not item.get("chunk_of") and "#" not in str(item.get("backup_id", ""))
+    ]
+    items = sorted(manifests, key=lambda i: str(i.get("updated_at", "")), reverse=True)
     return [
         {
             "backup_id": str(item["backup_id"]),
@@ -228,6 +292,8 @@ def delete_dynamodb_encrypted_backup(settings: Settings, user_id: str, backup_id
     safe_backup = _validate_backup_id(backup_id)
     table, table_name = _get_table(settings)
     existing = table.get_item(Key={"user_id": safe_user, "backup_id": safe_backup}).get("Item")
+    if existing and int(existing.get("chunk_count", 0)) > 0:
+        _delete_backup_chunks(table, safe_user, safe_backup, int(existing.get("chunk_count", 0)))
     table.delete_item(Key={"user_id": safe_user, "backup_id": safe_backup})
     if existing:
         _emit_redacted_audit(
