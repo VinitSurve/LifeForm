@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   buildCognitoAuthorizeUrl,
   getConfiguredAuthProvider,
+  resolveAnatomyAssetUrl,
   resolveAnatomyManifestBaseUrl,
 } from "../src/lib/authProvider";
-import { parseEncryptedEnvelopeHeader } from "../src/lib/cloudBackup";
+import { computeUtf8Sha256Base64, parseEncryptedEnvelopeHeader } from "../src/lib/cloudBackup";
 
 describe("AWS migration adapters (Web)", () => {
   it("defaults safely to Supabase Auth without Cognito config", () => {
@@ -34,28 +35,47 @@ describe("AWS migration adapters (Web)", () => {
     expect(url).toContain("state=state-123");
   });
 
-  it("uses HTTPS CloudFront CDN only when valid HTTPS URL is configured", () => {
+  it("resolves manifest and GLB URLs via HTTPS CloudFront CDN or local bundle consistently", () => {
     expect(resolveAnatomyManifestBaseUrl({})).toBe("/anatomy");
+    expect(resolveAnatomyAssetUrl("/anatomy/cardiovascular.glb", {})).toBe("/anatomy/cardiovascular.glb");
+
     expect(resolveAnatomyManifestBaseUrl({ VITE_ANATOMY_CDN_URL: "https://d123.cloudfront.net/" })).toBe(
-      "https://d123.cloudfront.net"
+      "https://d123.cloudfront.net/anatomy"
+    );
+    expect(resolveAnatomyManifestBaseUrl({ VITE_ANATOMY_CDN_URL: "https://d123.cloudfront.net/anatomy/" })).toBe(
+      "https://d123.cloudfront.net/anatomy"
+    );
+    expect(
+      resolveAnatomyAssetUrl("/anatomy/cardiovascular.glb", { VITE_ANATOMY_CDN_URL: "https://d123.cloudfront.net/" })
+    ).toBe("https://d123.cloudfront.net/anatomy/cardiovascular.glb");
+    expect(
+      resolveAnatomyAssetUrl("skeletal.glb", { VITE_ANATOMY_CDN_URL: "https://d123.cloudfront.net/anatomy" })
+    ).toBe("https://d123.cloudfront.net/anatomy/skeletal.glb");
+
+    // Non-HTTPS CDN values fall back safely to bundled assets
+    expect(resolveAnatomyAssetUrl("/anatomy/skeletal.glb", { VITE_ANATOMY_CDN_URL: "http://insecure.example.com" })).toBe(
+      "/anatomy/skeletal.glb"
     );
   });
 
-  it("rejects plaintext payloads before presigned S3 upload", () => {
+  it("computes SHA-256 base64 digest and rejects plaintext payloads before S3 upload", async () => {
     expect(() =>
       parseEncryptedEnvelopeHeader(JSON.stringify({ diagnosis: "plaintext-forbidden" }))
     ).toThrow(/LIFEFORM_ENCRYPTED_BACKUP_V1/);
 
-    const valid = parseEncryptedEnvelopeHeader(
-      JSON.stringify({
-        format: "LIFEFORM_ENCRYPTED_BACKUP_V1",
-        cipher: "AES-256-GCM",
-        kdf: "PBKDF2-SHA256-210000",
-        salt: [1, 2, 3],
-        iv: [4, 5, 6],
-        ciphertext: [7, 8, 9],
-      })
-    );
+    const validJson = JSON.stringify({
+      format: "LIFEFORM_ENCRYPTED_BACKUP_V1",
+      cipher: "AES-256-GCM",
+      kdf: "PBKDF2-SHA256-210000",
+      salt: [1, 2, 3],
+      iv: [4, 5, 6],
+      ciphertext: [7, 8, 9],
+    });
+    const valid = parseEncryptedEnvelopeHeader(validJson);
     expect(valid.format).toBe("LIFEFORM_ENCRYPTED_BACKUP_V1");
+
+    const digest = await computeUtf8Sha256Base64(validJson);
+    expect(digest.byteLength).toBe(new TextEncoder().encode(validJson).byteLength);
+    expect(digest.sha256Base64).toMatch(/^[A-Za-z0-9+/]{43}=$/);
   });
 });

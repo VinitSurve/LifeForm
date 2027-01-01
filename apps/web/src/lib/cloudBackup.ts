@@ -1,7 +1,7 @@
 /**
  * Client-side encrypted S3 cloud backup adapter.
  * Plaintext health payloads NEVER leave the browser; passphrase derivation (PBKDF2-SHA256)
- * and AES-256-GCM encryption occur locally before requesting a presigned S3 upload URL.
+ * and AES-256-GCM encryption occur locally before requesting a size- and checksum-bound S3 presign.
  */
 
 import { createEncryptedBackupBundle, restoreEncryptedBackupBundle } from "./cryptoVault";
@@ -41,6 +41,23 @@ export function parseEncryptedEnvelopeHeader(bundleJson: string): EncryptedBacku
   };
 }
 
+export async function computeUtf8Sha256Base64(text: string): Promise<{
+  byteLength: number;
+  sha256Base64: string;
+}> {
+  const bytes = new TextEncoder().encode(text);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const digestBytes = new Uint8Array(digest);
+  let binary = "";
+  for (let i = 0; i < digestBytes.byteLength; i++) {
+    binary += String.fromCharCode(digestBytes[i]);
+  }
+  return {
+    byteLength: bytes.byteLength,
+    sha256Base64: btoa(binary),
+  };
+}
+
 export async function uploadEncryptedVaultBackup(
   vaultSnapshot: unknown,
   passphrase: string,
@@ -50,6 +67,7 @@ export async function uploadEncryptedVaultBackup(
 ): Promise<{ objectKey: string; bucket: string }> {
   const encryptedJson = await createEncryptedBackupBundle(vaultSnapshot, passphrase);
   const header = parseEncryptedEnvelopeHeader(encryptedJson);
+  const { byteLength, sha256Base64 } = await computeUtf8Sha256Base64(encryptedJson);
 
   const presignResp = await fetch(`${apiBase}/cloud/backup/presign-upload`, {
     method: "POST",
@@ -62,6 +80,8 @@ export async function uploadEncryptedVaultBackup(
       envelope_format: header.format,
       cipher_algorithm: header.cipher,
       kdf_algorithm: header.kdf,
+      content_length_bytes: byteLength,
+      content_sha256_b64: sha256Base64,
     }),
   });
   if (!presignResp.ok) {

@@ -1,8 +1,10 @@
-"""Unit & integration tests for AWS adapters (Cognito JWT, S3 encrypted backups, Lambda audit, RDS status).
+"""Unit & integration tests for AWS adapters (Cognito JWT, S3 encrypted backups, Lambda audit, RDS diagnostics).
 
 All tests run cleanly offline using ephemeral RSA test keys and fake S3 clients without touching AWS.
 """
 
+import base64
+import hashlib
 import json
 import sys
 import time
@@ -28,13 +30,17 @@ if str(BACKEND_ROOT) not in sys.path:
 
 from lambdas.backup_audit_handler import lambda_handler  # noqa: E402
 
+SAMPLE_CIPHERTEXT = b'{"format":"LIFEFORM_ENCRYPTED_BACKUP_V1","cipher":"AES-256-GCM"}'
+SAMPLE_SHA256_B64 = base64.b64encode(hashlib.sha256(SAMPLE_CIPHERTEXT).digest()).decode("ascii")
+SAMPLE_LEN = len(SAMPLE_CIPHERTEXT)
+
 
 def _rsa_pair():
     priv = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     return priv, priv.public_key()
 
 
-def test_cognito_and_dual_auth_verification(monkeypatch):
+def test_cognito_id_and_access_token_claims_and_dual_mode(monkeypatch):
     priv, pub = _rsa_pair()
     other_priv, _ = _rsa_pair()
 
@@ -53,6 +59,7 @@ def test_cognito_and_dual_auth_verification(monkeypatch):
     cognito_issuer = settings.resolved_cognito_issuer
     now = int(time.time())
 
+    # ID token: uses `aud` and includes `email`
     valid_id = jwt.encode(
         {
             "sub": "cog-user-001",
@@ -66,6 +73,7 @@ def test_cognito_and_dual_auth_verification(monkeypatch):
         priv,
         algorithm="RS256",
     )
+    # Access token: uses `client_id` and omits `email`
     valid_access = jwt.encode(
         {
             "sub": "cog-user-001",
@@ -90,6 +98,18 @@ def test_cognito_and_dual_auth_verification(monkeypatch):
         priv,
         algorithm="RS256",
     )
+    unsupported_use = jwt.encode(
+        {
+            "sub": "cog-user-001",
+            "token_use": "refresh",
+            "aud": "client-abc-999",
+            "iss": cognito_issuer,
+            "iat": now,
+            "exp": now + 300,
+        },
+        priv,
+        algorithm="RS256",
+    )
     tampered = jwt.encode(
         {
             "sub": "cog-user-001",
@@ -106,20 +126,19 @@ def test_cognito_and_dual_auth_verification(monkeypatch):
     user_id = auth_module.verify_access_jwt(valid_id, settings)
     assert user_id.provider == "cognito"
     assert user_id.user_id == "cog-user-001"
+    assert user_id.email == "user@example.test"
 
     user_access = auth_module.verify_access_jwt(valid_access, settings)
     assert user_access.provider == "cognito"
+    assert user_access.email is None
 
-    with pytest.raises(LifeFormError) as exc1:
-        auth_module.verify_access_jwt(wrong_client, settings)
-    assert exc1.value.status_code == 401
-
-    with pytest.raises(LifeFormError) as exc2:
-        auth_module.verify_access_jwt(tampered, settings)
-    assert exc2.value.status_code == 401
+    for bad_token in (wrong_client, unsupported_use, tampered):
+        with pytest.raises(LifeFormError) as exc:
+            auth_module.verify_access_jwt(bad_token, settings)
+        assert exc.value.status_code == 401
 
 
-def test_s3_backup_adapter_blocks_plaintext_and_scopes_user_keys():
+def test_s3_backup_adapter_enforces_encryption_size_sha256_ttl_and_isolation():
     class FakeS3Client:
         def __init__(self):
             self.calls = []
@@ -144,19 +163,69 @@ def test_s3_backup_adapter_blocks_plaintext_and_scopes_user_keys():
             envelope_format="RAW_PLAINTEXT_JSON",
             cipher_algorithm="AES-256-GCM",
             kdf_algorithm="PBKDF2-SHA256-210000",
+            content_length_bytes=SAMPLE_LEN,
+            content_sha256_b64=SAMPLE_SHA256_B64,
             s3_client=fake_s3,
         )
     assert err.value.status_code == 400
     assert err.value.error_code == "ENCRYPTION_REQUIRED"
 
+    # Reject oversized or zero-byte uploads
+    for bad_size in (0, aws_storage.MAX_ENCRYPTED_BACKUP_BYTES + 1):
+        with pytest.raises(LifeFormError) as size_err:
+            aws_storage.create_encrypted_backup_upload_url(
+                settings=settings,
+                user_id="user-123",
+                backup_id="backup-20270101",
+                envelope_format="LIFEFORM_ENCRYPTED_BACKUP_V1",
+                cipher_algorithm="AES-256-GCM",
+                kdf_algorithm="PBKDF2-SHA256-210000",
+                content_length_bytes=bad_size,
+                content_sha256_b64=SAMPLE_SHA256_B64,
+                s3_client=fake_s3,
+            )
+        assert size_err.value.status_code == 400
+
+    # Reject malformed or wrong-length SHA-256 checksum
+    for bad_sha in ("not-base64!", base64.b64encode(b"short").decode("ascii")):
+        with pytest.raises(LifeFormError) as sha_err:
+            aws_storage.create_encrypted_backup_upload_url(
+                settings=settings,
+                user_id="user-123",
+                backup_id="backup-20270101",
+                envelope_format="LIFEFORM_ENCRYPTED_BACKUP_V1",
+                cipher_algorithm="AES-256-GCM",
+                kdf_algorithm="PBKDF2-SHA256-210000",
+                content_length_bytes=SAMPLE_LEN,
+                content_sha256_b64=bad_sha,
+                s3_client=fake_s3,
+            )
+        assert sha_err.value.status_code == 400
+
+    # Reject out-of-range TTL
+    for bad_ttl in (10, 3600):
+        with pytest.raises(LifeFormError) as ttl_err:
+            aws_storage.create_encrypted_backup_upload_url(
+                settings=settings,
+                user_id="user-123",
+                backup_id="backup-20270101",
+                envelope_format="LIFEFORM_ENCRYPTED_BACKUP_V1",
+                cipher_algorithm="AES-256-GCM",
+                kdf_algorithm="PBKDF2-SHA256-210000",
+                content_length_bytes=SAMPLE_LEN,
+                content_sha256_b64=SAMPLE_SHA256_B64,
+                expires_in_seconds=bad_ttl,
+                s3_client=fake_s3,
+            )
+        assert ttl_err.value.status_code == 400
+
     # Reject path traversal in user_id or backup_id
     with pytest.raises(LifeFormError):
         aws_storage.build_user_backup_key("../other-user", "backup-20270101")
-
     with pytest.raises(LifeFormError):
         aws_storage.build_user_backup_key("user-123", "bad/id")
 
-    # Valid encrypted envelope succeeds with SSE-S3 AES256 and user-scoped key
+    # Valid request signs ContentLength, ChecksumSHA256, AES256, and user prefix
     res = aws_storage.create_encrypted_backup_upload_url(
         settings=settings,
         user_id="user-123",
@@ -164,42 +233,64 @@ def test_s3_backup_adapter_blocks_plaintext_and_scopes_user_keys():
         envelope_format="LIFEFORM_ENCRYPTED_BACKUP_V1",
         cipher_algorithm="AES-256-GCM",
         kdf_algorithm="PBKDF2-SHA256-210000",
+        content_length_bytes=SAMPLE_LEN,
+        content_sha256_b64=SAMPLE_SHA256_B64,
         s3_client=fake_s3,
     )
     assert res.object_key == "backups/user-123/backup_2027_01_01.lifeform-enc.json"
+    assert res.signed_content_length_bytes == SAMPLE_LEN
     assert res.required_headers["x-amz-server-side-encryption"] == "AES256"
-    assert len(fake_s3.calls) == 1
+    assert res.required_headers["x-amz-checksum-sha256"] == SAMPLE_SHA256_B64
+    signed_params = fake_s3.calls[0][1]
+    assert signed_params["ContentLength"] == SAMPLE_LEN
+    assert signed_params["ChecksumSHA256"] == SAMPLE_SHA256_B64
+    assert signed_params["ContentType"] == "application/json"
 
 
-def test_cloud_status_and_presign_endpoint_protection(monkeypatch):
+def test_cloud_status_diagnostics_and_presign_security(monkeypatch):
     app.dependency_overrides.clear()
 
-    # Unauthenticated presign must fail with 401
-    with TestClient(app) as client:
-        unauth = client.post(
-            "/api/v1/cloud/backup/presign-upload",
-            json={
-                "backup_id": "backup_12345678",
-                "envelope_format": "LIFEFORM_ENCRYPTED_BACKUP_V1",
-                "cipher_algorithm": "AES-256-GCM",
-                "kdf_algorithm": "PBKDF2-SHA256-210000",
-            },
-        )
-        assert unauth.status_code == 401
+    def _fail_if_called(*_args, **_kwargs):
+        raise AssertionError("Unauthenticated /cloud/status must not probe database connectivity.")
 
+    monkeypatch.setattr("app.api.v1.cloud.check_database_health", _fail_if_called)
+
+    with TestClient(app) as client:
+        # Unauthenticated status succeeds without probing DB or exposing hostnames
         status_res = client.get("/api/v1/cloud/status")
         assert status_res.status_code == 200
         body = status_res.json()
         assert body["auth_provider"] == "supabase"
-        assert body["database"]["configured"] is False
-        assert body["anatomy_delivery"]["delivery_mode"] == "local_bundled"
+        assert "database" not in body
+        assert body["database_configured"] is False
+        assert body["anatomy_delivery"]["manifest_url"] == "/anatomy/manifest.json"
 
-    # Authenticated presign with mocked S3 adapter & settings
+        # Diagnostics & presign endpoints reject unauthenticated requests
+        assert client.get("/api/v1/cloud/diagnostics").status_code == 401
+        assert (
+            client.post(
+                "/api/v1/cloud/backup/presign-upload",
+                json={
+                    "backup_id": "backup_12345678",
+                    "envelope_format": "LIFEFORM_ENCRYPTED_BACKUP_V1",
+                    "cipher_algorithm": "AES-256-GCM",
+                    "kdf_algorithm": "PBKDF2-SHA256-210000",
+                    "content_length_bytes": SAMPLE_LEN,
+                    "content_sha256_b64": SAMPLE_SHA256_B64,
+                },
+            ).status_code
+            == 401
+        )
+
     class FakeS3:
         def generate_presigned_url(self, ClientMethod, Params, ExpiresIn):
             return f"https://mock-s3.local/{Params['Key']}"
 
     monkeypatch.setattr(aws_storage, "_get_s3_client", lambda _region: FakeS3())
+    monkeypatch.setattr(
+        "app.api.v1.cloud.check_database_health",
+        lambda _s: SimpleNamespace(configured=True, reachable=True, dialect="postgresql", detail="PostgreSQL connection verified."),
+    )
     app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
         user_id="user-uuid-555", email="test@example.test", role="authenticated"
     )
@@ -211,6 +302,11 @@ def test_cloud_status_and_presign_endpoint_protection(monkeypatch):
 
     try:
         with TestClient(app) as client:
+            diag = client.get("/api/v1/cloud/diagnostics")
+            assert diag.status_code == 200
+            assert diag.json()["database"]["reachable"] is True
+            assert "host" not in diag.json()["database"]
+
             ok = client.post(
                 "/api/v1/cloud/backup/presign-upload",
                 json={
@@ -218,14 +314,18 @@ def test_cloud_status_and_presign_endpoint_protection(monkeypatch):
                     "envelope_format": "LIFEFORM_ENCRYPTED_BACKUP_V1",
                     "cipher_algorithm": "AES-256-GCM",
                     "kdf_algorithm": "PBKDF2-SHA256-210000",
+                    "content_length_bytes": SAMPLE_LEN,
+                    "content_sha256_b64": SAMPLE_SHA256_B64,
                 },
             )
             assert ok.status_code == 200
             assert ok.json()["object_key"] == "backups/user-uuid-555/backup_12345678.lifeform-enc.json"
+            assert ok.json()["signed_content_length_bytes"] == SAMPLE_LEN
 
             cf_status = client.get("/api/v1/cloud/status").json()
             assert cf_status["anatomy_delivery"]["delivery_mode"] == "cloudfront_oac"
             assert cf_status["anatomy_delivery"]["base_url"] == "https://d111111abcdef8.cloudfront.net"
+            assert cf_status["anatomy_delivery"]["manifest_url"] == "https://d111111abcdef8.cloudfront.net/anatomy/manifest.json"
     finally:
         app.dependency_overrides.clear()
 

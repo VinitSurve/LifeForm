@@ -2,6 +2,7 @@ import React, { Suspense, useEffect, useMemo, useRef, useState, type ComponentRe
 import { Canvas, type ThreeEvent } from "@react-three/fiber";
 import { Environment, Html, OrbitControls, useGLTF } from "@react-three/drei";
 import * as THREE from "three";
+import { resolveAnatomyAssetUrl } from "../lib/authProvider";
 
 export interface OrganMeta {
   fma_id: string;
@@ -30,7 +31,7 @@ interface SystemMeshProps {
 }
 
 const SystemModel: React.FC<SystemMeshProps> = ({ system, selectedNode, showLabels, onSelectOrgan }) => {
-  const { scene } = useGLTF(system.web_public_path);
+  const { scene } = useGLTF(resolveAnatomyAssetUrl(system.web_public_path));
 
   const cloned = useMemo(() => {
     const c = scene.clone(true);

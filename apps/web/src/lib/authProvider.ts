@@ -69,7 +69,21 @@ export function buildCognitoAuthorizeUrl(
 export function resolveAnatomyManifestBaseUrl(env: Record<string, string | undefined> = import.meta.env): string {
   const cdnUrl = (env.VITE_ANATOMY_CDN_URL || "").trim().replace(/\/+$/, "");
   if (cdnUrl && cdnUrl.startsWith("https://")) {
-    return cdnUrl;
+    return cdnUrl.endsWith("/anatomy") ? cdnUrl : `${cdnUrl}/anatomy`;
   }
   return "/anatomy";
+}
+
+export function resolveAnatomyAssetUrl(
+  assetPath: string,
+  env: Record<string, string | undefined> = import.meta.env
+): string {
+  const normalizedPath = assetPath.trim().startsWith("/") ? assetPath.trim() : `/${assetPath.trim()}`;
+  const cdnUrl = (env.VITE_ANATOMY_CDN_URL || "").trim().replace(/\/+$/, "");
+  if (!cdnUrl || !cdnUrl.startsWith("https://")) {
+    return normalizedPath;
+  }
+  const cdnOrigin = cdnUrl.endsWith("/anatomy") ? cdnUrl.slice(0, -"/anatomy".length) : cdnUrl;
+  const withPrefix = normalizedPath.startsWith("/anatomy/") ? normalizedPath : `/anatomy${normalizedPath}`;
+  return `${cdnOrigin}${withPrefix}`;
 }

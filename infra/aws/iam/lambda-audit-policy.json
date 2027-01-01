@@ -2,10 +2,17 @@
   "Version": "2012-10-17",
   "Statement": [
     {
+      "Sid": "CreateLambdaLogGroup",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogGroup"
+      ],
+      "Resource": "arn:aws:logs:<AWS_REGION>:<ACCOUNT_ID>:log-group:/aws/lambda/lifeform-backup-audit-handler"
+    },
+    {
       "Sid": "WriteHashedAuditLogsOnly",
       "Effect": "Allow",
       "Action": [
-        "logs:CreateLogGroup",
         "logs:CreateLogStream",
         "logs:PutLogEvents"
       ],

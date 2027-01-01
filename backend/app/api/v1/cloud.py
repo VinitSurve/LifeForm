@@ -1,4 +1,4 @@
-"""Cloud migration readiness, RDS health, and client-encrypted S3 backup endpoints."""
+"""Cloud migration readiness, authenticated DB diagnostics, and client-encrypted S3 backup endpoints."""
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
@@ -7,6 +7,7 @@ from app.core.auth import AuthenticatedUser, get_current_user
 from app.core.config import Settings, get_settings
 from app.core.database import check_database_health
 from app.services.aws_storage import (
+    MAX_ENCRYPTED_BACKUP_BYTES,
     create_encrypted_backup_download_url,
     create_encrypted_backup_upload_url,
     resolve_anatomy_asset_base_url,
@@ -20,7 +21,8 @@ class EncryptedBackupPresignUploadRequest(BaseModel):
     envelope_format: str = Field(..., description="Must be LIFEFORM_ENCRYPTED_BACKUP_V1")
     cipher_algorithm: str = Field(..., description="Must be AES-256-GCM")
     kdf_algorithm: str = Field(..., description="Must start with PBKDF2-SHA256")
-    content_sha256_b64: str | None = Field(default=None, max_length=128)
+    content_length_bytes: int = Field(..., ge=1, le=MAX_ENCRYPTED_BACKUP_BYTES)
+    content_sha256_b64: str = Field(..., min_length=43, max_length=48)
 
 
 class EncryptedBackupPresignDownloadRequest(BaseModel):
@@ -29,7 +31,7 @@ class EncryptedBackupPresignDownloadRequest(BaseModel):
 
 @router.get("/status")
 async def get_cloud_readiness_status(settings: Settings = Depends(get_settings)) -> dict:
-    db_status = check_database_health(settings)
+    """Public capability summary without triggering live DB probes or leaking hostnames."""
     anatomy_delivery = resolve_anatomy_asset_base_url(settings)
     return {
         "auth_provider": settings.auth_provider,
@@ -37,15 +39,28 @@ async def get_cloud_readiness_status(settings: Settings = Depends(get_settings))
         "storage_provider": settings.storage_provider,
         "s3_backup_configured": settings.aws_backup_configured,
         "aws_region": settings.aws_region,
+        "database_configured": bool(settings.database_url.strip()),
         "anatomy_delivery": anatomy_delivery,
+        "local_first_policy": "Plaintext medical uploads prohibited; client-side encryption required for backups.",
+    }
+
+
+@router.get("/diagnostics")
+async def get_cloud_diagnostics(
+    _user: AuthenticatedUser = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    """Authenticated cloud/RDS connectivity check without exposing connection strings or hostnames."""
+    db_status = check_database_health(settings)
+    return {
+        "auth_provider": settings.auth_provider,
+        "storage_provider": settings.storage_provider,
         "database": {
             "configured": db_status.configured,
             "reachable": db_status.reachable,
             "dialect": db_status.dialect,
-            "host": db_status.host_redacted,
             "detail": db_status.detail,
         },
-        "local_first_policy": "Plaintext medical uploads prohibited; client-side encryption required for backups.",
     }
 
 
@@ -62,6 +77,7 @@ async def presign_encrypted_backup_upload(
         envelope_format=payload.envelope_format,
         cipher_algorithm=payload.cipher_algorithm,
         kdf_algorithm=payload.kdf_algorithm,
+        content_length_bytes=payload.content_length_bytes,
         content_sha256_b64=payload.content_sha256_b64,
     )
     return {
@@ -69,6 +85,7 @@ async def presign_encrypted_backup_upload(
         "object_key": result.object_key,
         "upload_url": result.upload_url,
         "expires_in_seconds": result.expires_in_seconds,
+        "signed_content_length_bytes": result.signed_content_length_bytes,
         "required_headers": result.required_headers,
     }
 

@@ -38,7 +38,8 @@
   - Object Ownership: `ACLs disabled (recommended)`
   - Block Public Access: Keep **all 4 checkboxes enabled** (`Block all public access`).
   - Bucket Versioning: `Enabled` (protects encrypted snapshots from accidental overwrite).
-  - Default Encryption: `Server-side encryption with Amazon S3 managed keys (SSE-S3)` or `SSE-KMS` (default `AES256` avoids KMS per-request charges on free tier).
+  - Default Encryption: `Server-side encryption with Amazon S3 managed keys (SSE-S3)` or `SSE-KMS` (default `AES256` avoids KMS per-request charges on free tier; if choosing SSE-KMS, also grant backend IAM role `kms:GenerateDataKey*` / `kms:Decrypt` scoped to that KMS Key ARN).
+  - Bucket Policy (Secure Transport): Apply [s3-backup-bucket-policy.json](file:///Users/vinit/Vinit/LifeForm/infra/aws/iam/s3-backup-bucket-policy.json) (replacing `<BACKUP_BUCKET_NAME>`) so HTTP requests (`aws:SecureTransport == false`) and unencrypted `PutObject` calls are denied at the bucket level.
   - Lifecycle Rule (optional cost guard): Expire noncurrent versions after `30` days.
 - **CORS Configuration (Required only for direct browser presigned `PUT`/`GET`):**
   ```json
@@ -75,7 +76,7 @@
   - `LIFEFORM_S3_ANATOMY_BUCKET=<your-anatomy-bucket-name>`
   - `LIFEFORM_CLOUDFRONT_ANATOMY_DOMAIN=<your-distribution-domain>.cloudfront.net`
   - `VITE_ANATOMY_CDN_URL=https://<your-distribution-domain>.cloudfront.net`
-- **Verification:** Confirm `GET https://<cloudfront-domain>/manifest.json` returns `200 OK` while direct S3 object URL returns `403 AccessDenied`.
+- **Verification:** Confirm `GET https://<cloudfront-domain>/anatomy/manifest.json` returns `200 OK` while direct S3 object URL returns `403 AccessDenied`.
 
 ---
 
@@ -118,7 +119,7 @@
 - **Required Environment Variables (`backend/.env`):**
   - `LIFEFORM_DATABASE_URL=postgresql://...`
 - **Cleanup / Cost Guard:** Stop or delete `lifeform-postgres-dev` after evaluation if not actively running the backend, or track Free Tier 750 hours/month limit.
-- **Verification:** `GET /api/v1/cloud/status` returns `"database": {"configured": true, "reachable": true}`.
+- **Verification:** Authenticated `GET /api/v1/cloud/diagnostics` returns `"database": {"configured": true, "reachable": true}` (unauthenticated `GET /api/v1/cloud/status` returns only config readiness flags without DB hostnames).
 
 ---
 
@@ -157,11 +158,12 @@
     - `https://main.<amplify-app-id>.amplifyapp.com/auth/callback`
     - `lifeform://auth/callback` (Android & iOS PKCE deep link)
   - Allowed sign-out URLs: Same origins without `/auth/callback`.
-- **Safe Zero-Downtime Cutover Sequence:**
-  1. Set backend `LIFEFORM_AUTH_PROVIDER=dual` first (accepts **both** valid Supabase JWTs and Cognito JWTs simultaneously).
-  2. Test Cognito login on staging/local Web (`VITE_AUTH_PROVIDER=cognito`, `VITE_COGNITO_DOMAIN`, `VITE_COGNITO_CLIENT_ID`, `VITE_COGNITO_REGION=ap-south-1`).
-  3. Update Android (`local.properties` / build config) & iOS (`Info.plist` / config) OAuth endpoints only after Cognito callback round-trip passes.
-- **Verification:** FastAPI `backend/tests/test_aws_adapters.py` validates Cognito `RS256` JWKS verification and `dual` mode; manual Google login round-trip succeeds against Cognito Hosted UI.
+- **Safe Zero-Downtime Cutover Sequence (Not active yet — Supabase remains active):**
+  1. Set backend `AUTH_PROVIDER=dual` first (accepts **both** valid Supabase JWTs and Cognito JWTs simultaneously).
+  2. Note **ID-Token vs Access-Token Claim Contract:** FastAPI [`verify_cognito_jwt`](file:///Users/vinit/Vinit/LifeForm/backend/app/core/auth.py) accepts Cognito ID tokens (`token_use="id"`, `aud=<client_id>`, includes `email`) and Cognito Access tokens (`token_use="access"`, `client_id=<client_id>`, `email` omitted by Cognito unless queried from `/oauth2/userInfo`). Send Cognito ID tokens (or enrich profile from `/oauth2/userInfo`) when downstream endpoints expect `user.email`.
+  3. Test Cognito login on staging/local Web after implementing `/auth/callback` code exchange (`VITE_AUTH_PROVIDER=cognito`, `VITE_COGNITO_DOMAIN`, `VITE_COGNITO_CLIENT_ID`, `VITE_COGNITO_REGION=ap-south-1`).
+  4. Update Android & iOS OAuth endpoints only after Web/backend Cognito round-trip passes.
+- **Verification:** FastAPI `backend/tests/test_aws_adapters.py` validates Cognito `RS256` JWKS verification (`id` and `access` token claim paths) and `dual` mode; live Cognito login awaits manual User Pool creation.
 
 ---
 

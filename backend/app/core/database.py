@@ -6,7 +6,6 @@ this module validates connectivity and reports status without logging credential
 """
 
 from dataclasses import dataclass
-from urllib.parse import urlparse
 
 from app.core.config import Settings
 
@@ -16,16 +15,7 @@ class DatabaseHealthStatus:
     configured: bool
     reachable: bool
     dialect: str
-    host_redacted: str | None
     detail: str
-
-
-def _redact_host(database_url: str) -> str | None:
-    try:
-        parsed = urlparse(database_url)
-        return parsed.hostname or None
-    except Exception:
-        return None
 
 
 def check_database_health(settings: Settings, timeout_seconds: int = 3) -> DatabaseHealthStatus:
@@ -35,11 +25,9 @@ def check_database_health(settings: Settings, timeout_seconds: int = 3) -> Datab
             configured=False,
             reachable=False,
             dialect="postgresql",
-            host_redacted=None,
             detail="DATABASE_URL not configured; running local-first / Supabase preferences mode.",
         )
 
-    host = _redact_host(dsn)
     try:
         import psycopg  # type: ignore[import-untyped]
 
@@ -51,15 +39,13 @@ def check_database_health(settings: Settings, timeout_seconds: int = 3) -> Datab
             configured=True,
             reachable=True,
             dialect="postgresql",
-            host_redacted=host,
             detail="PostgreSQL connection verified.",
         )
     except Exception as exc:
-        # Never echo connection strings or credentials in error messages
+        # Never echo connection strings, hostnames, or credentials in error messages
         return DatabaseHealthStatus(
             configured=True,
             reachable=False,
             dialect="postgresql",
-            host_redacted=host,
             detail=f"PostgreSQL connection failed ({type(exc).__name__}).",
         )

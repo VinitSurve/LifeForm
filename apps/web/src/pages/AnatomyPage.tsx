@@ -3,6 +3,7 @@ import { Eye, EyeOff, Search, Sparkles, Tag } from "lucide-react";
 import { AnatomyViewer3D, type OrganMeta, type SystemAsset } from "../components/AnatomyViewer3D";
 import { useLifeFormStore } from "../store/useLifeFormStore";
 import { explainHealthApi, type AIExplainResult } from "../lib/apiClient";
+import { resolveAnatomyManifestBaseUrl } from "../lib/authProvider";
 
 export const AnatomyPage: React.FC = () => {
   const { measurements, session } = useLifeFormStore();
@@ -25,7 +26,7 @@ export const AnatomyPage: React.FC = () => {
   const [aiLoading, setAiLoading] = useState(false);
 
   useEffect(() => {
-    fetch("/anatomy/manifest.json")
+    fetch(`${resolveAnatomyManifestBaseUrl()}/manifest.json`)
       .then((r) => r.json())
       .then((data) => {
         const assets: SystemAsset[] = data.assets ?? [];

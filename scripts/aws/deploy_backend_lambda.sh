@@ -7,6 +7,9 @@ set -euo pipefail
 : "${LAMBDA_FUNCTION_NAME:?Must supply LAMBDA_FUNCTION_NAME (e.g. lifeform-backup-audit-handler)}"
 : "${AWS_REGION:=ap-south-1}"
 
+command -v aws >/dev/null 2>&1 || { echo "Error: aws CLI not found." >&2; exit 1; }
+command -v zip >/dev/null 2>&1 || { echo "Error: zip command not found." >&2; exit 1; }
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 BUILD_DIR="$(mktemp -d)"

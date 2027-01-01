@@ -4,11 +4,14 @@ SECURITY BOUNDARIES:
 - Medical backups MUST be encrypted client-side before upload (LIFEFORM_ENCRYPTED_BACKUP_V1).
 - Keys and passphrases NEVER leave user devices and are never accepted or stored by this adapter.
 - S3 backup keys are strictly scoped to backups/{safe_user_id}/... to prevent cross-tenant access.
-- Server-side encryption (SSE-S3 AES256 or SSE-KMS) is additionally enforced on every upload presign.
+- Every upload presign enforces a maximum object size (25 MiB), required SHA-256 checksum binding,
+  strictly bounded TTL (60-900s), Content-Type=application/json, and SSE-S3/SSE-KMS headers.
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
 import re
 from dataclasses import dataclass
 from functools import lru_cache
@@ -25,6 +28,9 @@ from app.core.errors import LifeFormError
 SAFE_USER_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 SAFE_BACKUP_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 SUPPORTED_ENVELOPE_FORMAT = "LIFEFORM_ENCRYPTED_BACKUP_V1"
+MAX_ENCRYPTED_BACKUP_BYTES = 25 * 1024 * 1024  # 25 MiB cap per backup bundle
+MIN_PRESIGN_EXPIRY_SECONDS = 60
+MAX_PRESIGN_EXPIRY_SECONDS = 900
 
 
 @dataclass(frozen=True)
@@ -32,6 +38,7 @@ class PresignedUrlResult:
     object_key: str
     upload_url: str
     expires_in_seconds: int
+    signed_content_length_bytes: int
     required_headers: dict[str, str]
     bucket: str
 
@@ -96,6 +103,27 @@ def verify_encrypted_envelope_declaration(
         raise LifeFormError(400, "ENCRYPTION_REQUIRED", "Client-side KDF must use PBKDF2-SHA256.")
 
 
+def validate_sha256_b64(checksum_b64: str) -> str:
+    cleaned = checksum_b64.strip()
+    try:
+        raw = base64.b64decode(cleaned, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise LifeFormError(400, "VALIDATION_ERROR", "content_sha256_b64 must be valid base64.") from exc
+    if len(raw) != 32:
+        raise LifeFormError(400, "VALIDATION_ERROR", "content_sha256_b64 must decode to a 32-byte SHA-256 digest.")
+    return base64.b64encode(raw).decode("ascii")
+
+
+def validate_presign_ttl(expires_in_seconds: int) -> int:
+    if expires_in_seconds < MIN_PRESIGN_EXPIRY_SECONDS or expires_in_seconds > MAX_PRESIGN_EXPIRY_SECONDS:
+        raise LifeFormError(
+            400,
+            "VALIDATION_ERROR",
+            f"Presigned URL expiry must be between {MIN_PRESIGN_EXPIRY_SECONDS} and {MAX_PRESIGN_EXPIRY_SECONDS} seconds.",
+        )
+    return expires_in_seconds
+
+
 def create_encrypted_backup_upload_url(
     settings: Settings,
     user_id: str,
@@ -103,7 +131,8 @@ def create_encrypted_backup_upload_url(
     envelope_format: str,
     cipher_algorithm: str,
     kdf_algorithm: str,
-    content_sha256_b64: str | None = None,
+    content_length_bytes: int,
+    content_sha256_b64: str,
     expires_in_seconds: int = 300,
     s3_client: Any | None = None,
 ) -> PresignedUrlResult:
@@ -115,16 +144,28 @@ def create_encrypted_backup_upload_url(
         )
 
     verify_encrypted_envelope_declaration(envelope_format, cipher_algorithm, kdf_algorithm)
+    if content_length_bytes < 1 or content_length_bytes > MAX_ENCRYPTED_BACKUP_BYTES:
+        raise LifeFormError(
+            400,
+            "VALIDATION_ERROR",
+            f"Encrypted backup size must be between 1 and {MAX_ENCRYPTED_BACKUP_BYTES} bytes.",
+        )
+    canonical_sha256 = validate_sha256_b64(content_sha256_b64)
+    ttl = validate_presign_ttl(expires_in_seconds)
     object_key = build_user_backup_key(user_id, backup_id)
-    ttl = max(60, min(expires_in_seconds, 900))
 
     client = s3_client or _get_s3_client(settings.aws_region)
     params: dict[str, Any] = {
         "Bucket": settings.s3_backup_bucket,
         "Key": object_key,
         "ContentType": "application/json",
+        "ContentLength": content_length_bytes,
+        "ChecksumSHA256": canonical_sha256,
     }
-    required_headers = {"Content-Type": "application/json"}
+    required_headers = {
+        "Content-Type": "application/json",
+        "x-amz-checksum-sha256": canonical_sha256,
+    }
 
     if settings.s3_backup_kms_key_id.strip():
         params["ServerSideEncryption"] = "aws:kms"
@@ -134,10 +175,6 @@ def create_encrypted_backup_upload_url(
     else:
         params["ServerSideEncryption"] = "AES256"
         required_headers["x-amz-server-side-encryption"] = "AES256"
-
-    if content_sha256_b64:
-        params["ChecksumSHA256"] = content_sha256_b64
-        required_headers["x-amz-checksum-sha256"] = content_sha256_b64
 
     try:
         url = client.generate_presigned_url(
@@ -156,6 +193,7 @@ def create_encrypted_backup_upload_url(
         object_key=object_key,
         upload_url=url,
         expires_in_seconds=ttl,
+        signed_content_length_bytes=content_length_bytes,
         required_headers=required_headers,
         bucket=settings.s3_backup_bucket,
     )
@@ -175,8 +213,8 @@ def create_encrypted_backup_download_url(
             "AWS S3 encrypted backup storage is not configured in this environment.",
         )
 
+    ttl = validate_presign_ttl(expires_in_seconds)
     object_key = build_user_backup_key(user_id, backup_id)
-    ttl = max(60, min(expires_in_seconds, 900))
     client = s3_client or _get_s3_client(settings.aws_region)
 
     try:
@@ -206,14 +244,21 @@ def resolve_anatomy_asset_base_url(settings: Settings) -> dict[str, str]:
         return {
             "delivery_mode": "cloudfront_oac",
             "base_url": f"https://{domain}",
+            "manifest_url": f"https://{domain}/anatomy/manifest.json",
+            "anatomy_prefix": "/anatomy",
         }
     if settings.s3_anatomy_bucket.strip():
         bucket = quote(settings.s3_anatomy_bucket.strip(), safe="")
+        origin = f"https://{bucket}.s3.{settings.aws_region}.amazonaws.com"
         return {
             "delivery_mode": "s3_direct_fallback",
-            "base_url": f"https://{bucket}.s3.{settings.aws_region}.amazonaws.com",
+            "base_url": origin,
+            "manifest_url": f"{origin}/anatomy/manifest.json",
+            "anatomy_prefix": "/anatomy",
         }
     return {
         "delivery_mode": "local_bundled",
         "base_url": "/anatomy",
+        "manifest_url": "/anatomy/manifest.json",
+        "anatomy_prefix": "/anatomy",
     }
