@@ -1,6 +1,6 @@
 import { create } from "zustand";
-import type { Session, User } from "@supabase/supabase-js";
 import type { MeasurementPoint } from "../lib/analyticsLocal";
+import type { AuthSession, AuthUser } from "../lib/cognitoAuth";
 import { loadEncryptedVaultItem, saveEncryptedVaultItem, wipeEncryptedVault } from "../lib/cryptoVault";
 
 export interface UserProfile {
@@ -68,8 +68,8 @@ const DEFAULT_PROFILE: UserProfile = {
 };
 
 interface LifeFormState {
-  session: Session | null;
-  user: User | null;
+  session: AuthSession | null;
+  user: AuthUser | null;
   localGuestMode: boolean;
   authReady: boolean;
   vaultLoaded: boolean;
@@ -79,7 +79,7 @@ interface LifeFormState {
   measurements: MeasurementPoint[];
   documents: HealthDocumentRecord[];
   timeline: TimelineEvent[];
-  setSession: (session: Session | null) => void;
+  setSession: (session: AuthSession | null) => void;
   setLocalGuestMode: (enabled: boolean) => void;
   setAuthReady: (ready: boolean) => void;
   setOnline: (online: boolean) => void;

@@ -238,6 +238,86 @@ def create_encrypted_backup_download_url(
     )
 
 
+def list_user_encrypted_backups(
+    settings: Settings,
+    user_id: str,
+    s3_client: Any | None = None,
+) -> list[dict[str, Any]]:
+    if not settings.aws_backup_configured:
+        raise LifeFormError(
+            503,
+            "AWS_STORAGE_NOT_CONFIGURED",
+            "AWS S3 encrypted backup storage is not configured in this environment.",
+        )
+
+    safe_user = sanitize_user_prefix(user_id)
+    prefix = f"backups/{safe_user}/"
+    client = s3_client or _get_s3_client(settings.aws_region)
+
+    try:
+        resp = client.list_objects_v2(
+            Bucket=settings.s3_backup_bucket,
+            Prefix=prefix,
+            MaxKeys=100,
+        )
+    except (BotoCoreError, ClientError) as exc:
+        raise LifeFormError(
+            502,
+            "AWS_STORAGE_ERROR",
+            f"Failed to list encrypted backups ({type(exc).__name__}).",
+        ) from exc
+
+    backups: list[dict[str, Any]] = []
+    for item in resp.get("Contents", []):
+        key = str(item.get("Key", ""))
+        if not key.startswith(prefix) or not key.endswith(".lifeform-enc.json"):
+            continue
+        backup_id = key[len(prefix) : -len(".lifeform-enc.json")]
+        last_mod = item.get("LastModified")
+        backups.append(
+            {
+                "backup_id": backup_id,
+                "object_key": key,
+                "size_bytes": int(item.get("Size", 0) or 0),
+                "last_modified": last_mod.isoformat() if hasattr(last_mod, "isoformat") else str(last_mod or ""),
+                "etag": str(item.get("ETag", "")).strip('"'),
+            }
+        )
+    return backups
+
+
+def delete_user_encrypted_backup(
+    settings: Settings,
+    user_id: str,
+    backup_id: str,
+    s3_client: Any | None = None,
+) -> dict[str, Any]:
+    if not settings.aws_backup_configured:
+        raise LifeFormError(
+            503,
+            "AWS_STORAGE_NOT_CONFIGURED",
+            "AWS S3 encrypted backup storage is not configured in this environment.",
+        )
+
+    object_key = build_user_backup_key(user_id, backup_id)
+    client = s3_client or _get_s3_client(settings.aws_region)
+
+    try:
+        client.delete_object(Bucket=settings.s3_backup_bucket, Key=object_key)
+    except (BotoCoreError, ClientError) as exc:
+        raise LifeFormError(
+            502,
+            "AWS_STORAGE_ERROR",
+            f"Failed to delete encrypted backup ({type(exc).__name__}).",
+        ) from exc
+
+    return {
+        "deleted": True,
+        "backup_id": backup_id.strip(),
+        "object_key": object_key,
+    }
+
+
 def resolve_anatomy_asset_base_url(settings: Settings) -> dict[str, str]:
     domain = settings.cloudfront_anatomy_domain.strip().removeprefix("https://").removeprefix("http://").strip("/")
     if domain:

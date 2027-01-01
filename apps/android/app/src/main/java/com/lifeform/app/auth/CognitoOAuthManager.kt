@@ -4,6 +4,8 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
@@ -20,24 +22,25 @@ data class PendingPkceState(
 )
 
 @Serializable
-data class SupabaseUserInfo(
-    val id: String,
+data class CognitoUserInfo(
+    val sub: String,
     val email: String? = null,
 )
 
 @Serializable
-data class SupabaseTokenResponse(
+data class CognitoTokenResponse(
+    @SerialName("id_token") val idToken: String? = null,
     @SerialName("access_token") val accessToken: String,
-    @SerialName("refresh_token") val refreshToken: String,
+    @SerialName("refresh_token") val refreshToken: String? = null,
     @SerialName("expires_in") val expiresIn: Long = 3600,
-    @SerialName("token_type") val tokenType: String = "bearer",
-    val user: SupabaseUserInfo? = null,
+    @SerialName("token_type") val tokenType: String = "Bearer",
 )
 
 @Serializable
 data class PersistedAuthSession(
     val accessToken: String,
-    val refreshToken: String,
+    val idToken: String? = null,
+    val refreshToken: String = "",
     val expiresAtEpochSec: Long,
     val userId: String,
     val email: String? = null,
@@ -49,21 +52,21 @@ sealed class OAuthResult {
 }
 
 interface AuthHttpTransport {
-    fun postJson(url: String, headers: Map<String, String>, body: String): Pair<Int, String>
+    fun postForm(url: String, headers: Map<String, String>, formBody: String): Pair<Int, String>
     fun get(url: String, headers: Map<String, String>): Pair<Int, String>
 }
 
 class UrlConnectionAuthTransport : AuthHttpTransport {
-    override fun postJson(url: String, headers: Map<String, String>, body: String): Pair<Int, String> {
+    override fun postForm(url: String, headers: Map<String, String>, formBody: String): Pair<Int, String> {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 10_000
             readTimeout = 10_000
             doOutput = true
             headers.forEach { (k, v) -> setRequestProperty(k, v) }
-            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
         }
-        OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body) }
+        OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(formBody) }
         val code = conn.responseCode
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
         val text = stream?.bufferedReader()?.readText().orEmpty()
@@ -94,15 +97,16 @@ interface SessionCipherStore {
 }
 
 /**
- * Pure PKCE OAuth 2.0 Authorization Code client for Supabase Auth.
+ * Pure PKCE OAuth 2.0 Authorization Code client for Amazon Cognito User Pool + Google IdP.
  * - Generates cryptographically random code_verifier (S256) and CSRF state.
  * - Rejects callbacks missing code, mismatched/missing state, expired PKCE, or replayed codes.
- * - Exchanges authorization code at /auth/v1/token?grant_type=pkce and verifies /auth/v1/user.
- * - Never embeds Supabase service-role secrets or Google client secrets.
+ * - Exchanges authorization code via form-urlencoded POST /oauth2/token, verifies /oauth2/userInfo,
+ *   supports refresh_token grant, and revokes tokens via /oauth2/revoke on sign-out.
+ * - Never embeds Cognito client secrets or Google client secrets.
  */
-class SupabaseOAuthManager(
-    private val supabaseUrl: String,
-    private val publishableKey: String,
+class CognitoOAuthManager(
+    private val hostedUiDomain: String,
+    private val clientId: String,
     private val store: SessionCipherStore,
     private val transport: AuthHttpTransport = UrlConnectionAuthTransport(),
     private val clockMs: () -> Long = { System.currentTimeMillis() },
@@ -114,6 +118,16 @@ class SupabaseOAuthManager(
 
     private val json = Json { ignoreUnknownKeys = true }
     private val consumedCodes = mutableSetOf<String>()
+
+    private fun normalizedBaseUrl(): String {
+        val clean = hostedUiDomain.trim().removePrefix("https://").removePrefix("http://").trimEnd('/')
+        return if (clean.isEmpty()) "" else "https://$clean"
+    }
+
+    private fun enc(v: String): String = URLEncoder.encode(v, "UTF-8")
+
+    private fun formEncode(params: Map<String, String>): String =
+        params.entries.joinToString("&") { (k, v) -> "${enc(k)}=${enc(v)}" }
 
     private fun randomBase64Url(numBytes: Int): String {
         val bytes = ByteArray(numBytes)
@@ -133,13 +147,15 @@ class SupabaseOAuthManager(
         store.savePendingPkceJson(json.encodeToString(pending))
 
         val challenge = computeS256Challenge(verifier)
-        fun enc(v: String) = URLEncoder.encode(v, "UTF-8")
-        return "${supabaseUrl.trimEnd('/')}/auth/v1/authorize" +
-            "?provider=google" +
-            "&redirect_to=${enc(REDIRECT_URI)}" +
+        return "${normalizedBaseUrl()}/oauth2/authorize" +
+            "?client_id=${enc(clientId)}" +
+            "&response_type=code" +
+            "&scope=${enc("openid email profile")}" +
+            "&redirect_uri=${enc(REDIRECT_URI)}" +
             "&code_challenge=${enc(challenge)}" +
-            "&code_challenge_method=s256" +
-            "&state=${enc(state)}"
+            "&code_challenge_method=S256" +
+            "&state=${enc(state)}" +
+            "&identity_provider=Google"
     }
 
     fun handleCallbackParams(
@@ -159,7 +175,6 @@ class SupabaseOAuthManager(
             return OAuthResult.Failure("OAuth provider returned error: $desc")
         }
 
-        // Implicit fragment tokens without PKCE code exchange are explicitly rejected
         val code = queryParams["code"]?.trim()
         val returnedState = queryParams["state"]?.trim()
         if (code.isNullOrEmpty()) {
@@ -179,7 +194,6 @@ class SupabaseOAuthManager(
         val rawPending = store.loadPendingPkceJson()
             ?: return OAuthResult.Failure("No active PKCE login request found (possible unsolicited or replayed callback).")
 
-        // Single-use: clear pending state immediately regardless of outcome
         store.clearPendingPkce()
 
         val pending = runCatching { json.decodeFromString<PendingPkceState>(rawPending) }.getOrNull()
@@ -193,49 +207,75 @@ class SupabaseOAuthManager(
             return OAuthResult.Failure("CSRF state mismatch in OAuth callback.")
         }
 
-        if (publishableKey.isBlank()) {
-            return OAuthResult.Failure("Supabase publishable key is not configured in this build.")
+        val base = normalizedBaseUrl()
+        if (base.isBlank() || clientId.isBlank()) {
+            return OAuthResult.Failure("AWS Cognito client configuration is missing in this build.")
         }
 
         consumedCodes.add(code)
-        val tokenUrl = "${supabaseUrl.trimEnd('/')}/auth/v1/token?grant_type=pkce"
-        val body = """{"auth_code":${json.encodeToString(code)},"code_verifier":${json.encodeToString(pending.codeVerifier)}}"""
+        val tokenUrl = "$base/oauth2/token"
+        val formBody = formEncode(
+            mapOf(
+                "grant_type" to "authorization_code",
+                "client_id" to clientId,
+                "code" to code,
+                "redirect_uri" to REDIRECT_URI,
+                "code_verifier" to pending.codeVerifier,
+            ),
+        )
         val (status, respBody) = runCatching {
-            transport.postJson(tokenUrl, mapOf("apikey" to publishableKey), body)
+            transport.postForm(tokenUrl, emptyMap(), formBody)
         }.getOrElse {
-            return OAuthResult.Failure("Network error during PKCE code exchange: ${it.message}")
+            return OAuthResult.Failure("Network error during Cognito PKCE code exchange: ${it.message}")
         }
 
         if (status !in 200..299) {
-            return OAuthResult.Failure("Supabase rejected authorization code exchange (HTTP $status).")
+            return OAuthResult.Failure("Cognito rejected authorization code exchange (HTTP $status).")
         }
 
-        val tokenResp = runCatching { json.decodeFromString<SupabaseTokenResponse>(respBody) }.getOrNull()
-            ?: return OAuthResult.Failure("Malformed token response from Supabase.")
+        val tokenResp = runCatching { json.decodeFromString<CognitoTokenResponse>(respBody) }.getOrNull()
+            ?: return OAuthResult.Failure("Malformed token response from Cognito.")
 
         val verifiedUser = verifyUserToken(tokenResp.accessToken)
-            ?: return OAuthResult.Failure("Failed to verify exchanged session with Supabase /auth/v1/user.")
+            ?: decodeIdTokenUser(tokenResp.idToken)
+            ?: return OAuthResult.Failure("Failed to verify exchanged session with Cognito /oauth2/userInfo.")
 
         val session = PersistedAuthSession(
             accessToken = tokenResp.accessToken,
-            refreshToken = tokenResp.refreshToken,
+            idToken = tokenResp.idToken,
+            refreshToken = tokenResp.refreshToken.orEmpty(),
             expiresAtEpochSec = (clockMs() / 1000L) + tokenResp.expiresIn,
-            userId = verifiedUser.id,
-            email = verifiedUser.email ?: tokenResp.user?.email,
+            userId = verifiedUser.sub,
+            email = verifiedUser.email,
         )
         store.saveSessionJson(json.encodeToString(session))
         return OAuthResult.Success(session)
     }
 
-    private fun verifyUserToken(accessToken: String): SupabaseUserInfo? {
+    private fun verifyUserToken(accessToken: String): CognitoUserInfo? {
+        val base = normalizedBaseUrl()
+        if (base.isBlank()) return null
         val (status, body) = runCatching {
             transport.get(
-                "${supabaseUrl.trimEnd('/')}/auth/v1/user",
-                mapOf("apikey" to publishableKey, "Authorization" to "Bearer $accessToken"),
+                "$base/oauth2/userInfo",
+                mapOf("Authorization" to "Bearer $accessToken"),
             )
         }.getOrNull() ?: return null
         if (status !in 200..299) return null
-        return runCatching { json.decodeFromString<SupabaseUserInfo>(body) }.getOrNull()
+        return runCatching { json.decodeFromString<CognitoUserInfo>(body) }.getOrNull()
+    }
+
+    private fun decodeIdTokenUser(idToken: String?): CognitoUserInfo? {
+        if (idToken.isNullOrBlank()) return null
+        return runCatching {
+            val parts = idToken.split(".")
+            if (parts.size != 3) return null
+            val payloadBytes = Base64.getUrlDecoder().decode(parts[1])
+            val obj = json.parseToJsonElement(String(payloadBytes, Charsets.UTF_8)).jsonObject
+            val sub = obj["sub"]?.jsonPrimitive?.content ?: return null
+            val email = obj["email"]?.jsonPrimitive?.content
+            CognitoUserInfo(sub = sub, email = email)
+        }.getOrNull()
     }
 
     fun restoreAndVerifySession(): OAuthResult? {
@@ -253,15 +293,21 @@ class SupabaseOAuthManager(
             }
         }
 
-        if (publishableKey.isBlank() || stored.refreshToken.isBlank()) {
+        val base = normalizedBaseUrl()
+        if (base.isBlank() || clientId.isBlank() || stored.refreshToken.isBlank()) {
             store.clearSession()
             return OAuthResult.Failure("Stored session expired and cannot be refreshed.")
         }
 
-        val refreshUrl = "${supabaseUrl.trimEnd('/')}/auth/v1/token?grant_type=refresh_token"
-        val body = """{"refresh_token":${json.encodeToString(stored.refreshToken)}}"""
+        val refreshBody = formEncode(
+            mapOf(
+                "grant_type" to "refresh_token",
+                "client_id" to clientId,
+                "refresh_token" to stored.refreshToken,
+            ),
+        )
         val (status, respBody) = runCatching {
-            transport.postJson(refreshUrl, mapOf("apikey" to publishableKey), body)
+            transport.postForm("$base/oauth2/token", emptyMap(), refreshBody)
         }.getOrElse {
             return OAuthResult.Failure("Session refresh failed while offline.")
         }
@@ -271,23 +317,26 @@ class SupabaseOAuthManager(
             return OAuthResult.Failure("Refresh token expired or revoked; please sign in again.")
         }
 
-        val refreshed = runCatching { json.decodeFromString<SupabaseTokenResponse>(respBody) }.getOrNull()
+        val refreshed = runCatching { json.decodeFromString<CognitoTokenResponse>(respBody) }.getOrNull()
             ?: run {
                 store.clearSession()
-                return OAuthResult.Failure("Invalid refresh payload.")
+                return OAuthResult.Failure("Invalid Cognito refresh payload.")
             }
 
-        val verifiedUser = verifyUserToken(refreshed.accessToken) ?: run {
-            store.clearSession()
-            return OAuthResult.Failure("Refreshed token failed user verification.")
-        }
+        val verifiedUser = verifyUserToken(refreshed.accessToken)
+            ?: decodeIdTokenUser(refreshed.idToken)
+            ?: run {
+                store.clearSession()
+                return OAuthResult.Failure("Refreshed token failed Cognito user verification.")
+            }
 
         val nextSession = PersistedAuthSession(
             accessToken = refreshed.accessToken,
-            refreshToken = refreshed.refreshToken,
+            idToken = refreshed.idToken ?: stored.idToken,
+            refreshToken = refreshed.refreshToken ?: stored.refreshToken,
             expiresAtEpochSec = (clockMs() / 1000L) + refreshed.expiresIn,
-            userId = verifiedUser.id,
-            email = verifiedUser.email,
+            userId = verifiedUser.sub,
+            email = verifiedUser.email ?: stored.email,
         )
         store.saveSessionJson(json.encodeToString(nextSession))
         return OAuthResult.Success(nextSession)
@@ -296,12 +345,13 @@ class SupabaseOAuthManager(
     fun logout() {
         val raw = store.loadSessionJson()
         val session = raw?.let { runCatching { json.decodeFromString<PersistedAuthSession>(it) }.getOrNull() }
-        if (session != null && publishableKey.isNotBlank()) {
+        val base = normalizedBaseUrl()
+        if (session != null && base.isNotBlank() && clientId.isNotBlank() && session.refreshToken.isNotBlank()) {
             runCatching {
-                transport.postJson(
-                    "${supabaseUrl.trimEnd('/')}/auth/v1/logout",
-                    mapOf("apikey" to publishableKey, "Authorization" to "Bearer ${session.accessToken}"),
-                    "{}",
+                transport.postForm(
+                    "$base/oauth2/revoke",
+                    emptyMap(),
+                    formEncode(mapOf("token" to session.refreshToken, "client_id" to clientId)),
                 )
             }
         }

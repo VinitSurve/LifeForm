@@ -27,15 +27,14 @@ public final class LifeFormAppState: ObservableObject {
     @Published public var statusMessage: String?
 
     private let storage = CryptoKeychainVault()
-    private let oauthClient: SupabaseOAuthClient
+    private let oauthClient: CognitoOAuthClient
 
     public init() {
-        let sbURL = (Bundle.main.object(forInfoDictionaryKey: "SUPABASE_URL") as? String)
-            ?? "https://fqbsbqvtfnvjlaaexibr.supabase.co"
-        let sbKey = (Bundle.main.object(forInfoDictionaryKey: "SUPABASE_PUBLISHABLE_KEY") as? String) ?? ""
-        self.oauthClient = SupabaseOAuthClient(
-            supabaseURL: sbURL,
-            publishableKey: sbKey,
+        let domain = (Bundle.main.object(forInfoDictionaryKey: "COGNITO_DOMAIN") as? String) ?? ""
+        let clientID = (Bundle.main.object(forInfoDictionaryKey: "COGNITO_CLIENT_ID") as? String) ?? ""
+        self.oauthClient = CognitoOAuthClient(
+            hostedUIDomain: domain,
+            clientID: clientID,
             store: KeychainCipherStore(vault: storage)
         )
         Task { await restoreVerifiedSession() }
@@ -49,7 +48,12 @@ public final class LifeFormAppState: ObservableObject {
 
     public func beginGoogleOAuth() -> URL? {
         authError = nil
-        return try? oauthClient.beginGoogleOAuth()
+        do {
+            return try oauthClient.beginGoogleOAuth()
+        } catch {
+            authError = "AWS Cognito configuration is missing in Info.plist."
+            return nil
+        }
     }
 
     public func handleOAuthCallback(url: URL) {
@@ -60,8 +64,8 @@ public final class LifeFormAppState: ObservableObject {
                 isAuthenticated = true
                 authError = nil
                 userEmail = session.email
-                authModeLabel = "Supabase Google OAuth (PKCE Verified)"
-                statusMessage = "Authenticated via verified Supabase PKCE session."
+                authModeLabel = "AWS Cognito Google OAuth (PKCE Verified)"
+                statusMessage = "Authenticated via verified Cognito PKCE session."
             case .failure(let reason):
                 isAuthenticated = false
                 authError = reason
@@ -75,7 +79,7 @@ public final class LifeFormAppState: ObservableObject {
         case .success(let session):
             isAuthenticated = true
             userEmail = session.email
-            authModeLabel = "Supabase Google OAuth (Verified)"
+            authModeLabel = "AWS Cognito Google OAuth (Verified)"
         case .failure(let reason):
             isAuthenticated = false
             authError = reason
@@ -202,7 +206,7 @@ private struct AuthGateView: View {
                     openURL(url)
                 }
             } label: {
-                Text("Continue with Google (Supabase PKCE)")
+                Text("Continue with Google (AWS Cognito PKCE)")
                     .font(.headline)
                     .frame(maxWidth: .infinity)
                     .padding()
@@ -222,7 +226,7 @@ private struct AuthGateView: View {
                     .overlay(RoundedRectangle(cornerRadius: 14).stroke(LifeFormDesign.brandBlue, lineWidth: 1.5))
             }
 
-            Text("Health records are encrypted locally using CryptoKit AES-256-GCM and Keychain keys. Supabase handles identity only.")
+            Text("Health records are encrypted locally using CryptoKit AES-256-GCM and Keychain keys. AWS Cognito handles identity only.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

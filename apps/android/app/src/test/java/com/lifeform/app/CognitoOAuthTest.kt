@@ -1,9 +1,9 @@
 package com.lifeform.app
 
 import com.lifeform.app.auth.AuthHttpTransport
+import com.lifeform.app.auth.CognitoOAuthManager
 import com.lifeform.app.auth.OAuthResult
 import com.lifeform.app.auth.SessionCipherStore
-import com.lifeform.app.auth.SupabaseOAuthManager
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -20,14 +20,14 @@ private class InMemorySessionStore : SessionCipherStore {
 
 private class FakeAuthTransport(
     var tokenStatus: Int = 200,
-    var tokenBody: String = """{"access_token":"acc-123","refresh_token":"ref-456","expires_in":3600,"user":{"id":"u-1","email":"user@example.test"}}""",
+    var tokenBody: String = """{"id_token":"eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJjb2ctdS0xIiwiZW1haWwiOiJ1c2VyQGV4YW1wbGUudGVzdCJ9.sig","access_token":"acc-123","refresh_token":"ref-456","expires_in":3600,"token_type":"Bearer"}""",
     var userStatus: Int = 200,
-    var userBody: String = """{"id":"u-1","email":"user@example.test"}""",
+    var userBody: String = """{"sub":"cog-u-1","email":"user@example.test"}""",
 ) : AuthHttpTransport {
     val calls = mutableListOf<String>()
-    override fun postJson(url: String, headers: Map<String, String>, body: String): Pair<Int, String> {
-        calls.add("POST $url")
-        if (url.contains("/logout")) return 204 to ""
+    override fun postForm(url: String, headers: Map<String, String>, formBody: String): Pair<Int, String> {
+        calls.add("POST $url|$formBody")
+        if (url.contains("/oauth2/revoke")) return 200 to ""
         return tokenStatus to tokenBody
     }
 
@@ -37,7 +37,7 @@ private class FakeAuthTransport(
     }
 }
 
-class SupabaseOAuthTest {
+class CognitoOAuthTest {
     private fun extractParam(url: String, name: String): String {
         val q = url.substringAfter("?").split("&").associate {
             val parts = it.split("=", limit = 2)
@@ -48,7 +48,7 @@ class SupabaseOAuthTest {
 
     @Test
     fun `rejects unsolicited callback without pending PKCE request`() {
-        val mgr = SupabaseOAuthManager("https://example.supabase.co", "pk_test", InMemorySessionStore(), FakeAuthTransport())
+        val mgr = CognitoOAuthManager("lifeform.auth.ap-south-1.amazoncognito.com", "client-1", InMemorySessionStore(), FakeAuthTransport())
         val res = mgr.handleCallbackParams("lifeform", "auth", "/callback", mapOf("code" to "abc", "state" to "xyz"))
         assertTrue(res is OAuthResult.Failure)
     }
@@ -56,7 +56,7 @@ class SupabaseOAuthTest {
     @Test
     fun `rejects callback with mismatched CSRF state`() {
         val store = InMemorySessionStore()
-        val mgr = SupabaseOAuthManager("https://example.supabase.co", "pk_test", store, FakeAuthTransport())
+        val mgr = CognitoOAuthManager("lifeform.auth.ap-south-1.amazoncognito.com", "client-1", store, FakeAuthTransport())
         mgr.beginGoogleOAuth()
         val res = mgr.handleCallbackParams("lifeform", "auth", "/callback", mapOf("code" to "abc", "state" to "wrong-state"))
         assertTrue(res is OAuthResult.Failure)
@@ -66,10 +66,10 @@ class SupabaseOAuthTest {
     @Test
     fun `rejects expired PKCE request`() {
         var nowMs = 1_000_000L
-        val mgr = SupabaseOAuthManager("https://example.supabase.co", "pk_test", InMemorySessionStore(), FakeAuthTransport(), clockMs = { nowMs })
+        val mgr = CognitoOAuthManager("lifeform.auth.ap-south-1.amazoncognito.com", "client-1", InMemorySessionStore(), FakeAuthTransport(), clockMs = { nowMs })
         val authUrl = mgr.beginGoogleOAuth()
         val state = extractParam(authUrl, "state")
-        nowMs += 11 * 60 * 1000L // 11 minutes > 10m TTL
+        nowMs += 11 * 60 * 1000L
         val res = mgr.handleCallbackParams("lifeform", "auth", "/callback", mapOf("code" to "abc", "state" to state))
         assertTrue(res is OAuthResult.Failure)
     }
@@ -78,16 +78,16 @@ class SupabaseOAuthTest {
     fun `exchanges valid code once and rejects replayed callback`() {
         val store = InMemorySessionStore()
         val transport = FakeAuthTransport()
-        val mgr = SupabaseOAuthManager("https://example.supabase.co", "pk_test", store, transport)
+        val mgr = CognitoOAuthManager("lifeform.auth.ap-south-1.amazoncognito.com", "client-1", store, transport)
         val authUrl = mgr.beginGoogleOAuth()
         val state = extractParam(authUrl, "state")
 
         val ok = mgr.handleCallbackParams("lifeform", "auth", "/callback", mapOf("code" to "code-once", "state" to state))
         assertTrue(ok is OAuthResult.Success)
         assertEquals("user@example.test", (ok as OAuthResult.Success).session.email)
+        assertTrue(transport.calls.any { it.contains("/oauth2/token") && it.contains("grant_type=authorization_code") })
         assertNotNull(store.loadSessionJson())
 
-        // Replay must fail even if a new PKCE flow is started
         val authUrl2 = mgr.beginGoogleOAuth()
         val state2 = extractParam(authUrl2, "state")
         val replay = mgr.handleCallbackParams("lifeform", "auth", "/callback", mapOf("code" to "code-once", "state" to state2))
@@ -95,23 +95,22 @@ class SupabaseOAuthTest {
     }
 
     @Test
-    fun `refreshes expired stored session and clears session on logout`() {
+    fun `refreshes expired stored session and revokes token on logout`() {
         var nowMs = 1_000_000_000L
         val store = InMemorySessionStore()
         val transport = FakeAuthTransport()
-        val mgr = SupabaseOAuthManager("https://example.supabase.co", "pk_test", store, transport, clockMs = { nowMs })
+        val mgr = CognitoOAuthManager("lifeform.auth.ap-south-1.amazoncognito.com", "client-1", store, transport, clockMs = { nowMs })
         val authUrl = mgr.beginGoogleOAuth()
         val state = extractParam(authUrl, "state")
         assertTrue(mgr.handleCallbackParams("lifeform", "auth", "/callback", mapOf("code" to "c1", "state" to state)) is OAuthResult.Success)
 
-        // Advance time past expiry -> triggers refresh_token grant
         nowMs += 4000 * 1000L
         val restored = mgr.restoreAndVerifySession()
         assertTrue(restored is OAuthResult.Success)
         assertTrue(transport.calls.any { it.contains("grant_type=refresh_token") })
 
         mgr.logout()
-        assertTrue(transport.calls.any { it.contains("/logout") })
+        assertTrue(transport.calls.any { it.contains("/oauth2/revoke") })
         assertNull(store.loadSessionJson())
     }
 }

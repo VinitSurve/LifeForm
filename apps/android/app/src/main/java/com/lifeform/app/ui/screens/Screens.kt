@@ -71,10 +71,10 @@ fun AuthScreen(state: AppUiState, viewModel: LifeFormViewModel) {
         Spacer(Modifier.height(24.dp))
         Button(
             enabled = !state.authLoading,
-            onClick = { context.startActivity(viewModel.buildSupabaseGoogleOAuthIntent()) },
+            onClick = { context.startActivity(viewModel.buildCognitoGoogleOAuthIntent()) },
             modifier = Modifier.fillMaxWidth().height(50.dp),
         ) {
-            Text(if (state.authLoading) "Verifying PKCE OAuth…" else "Continue with Google (Supabase PKCE)")
+            Text(if (state.authLoading) "Verifying PKCE OAuth…" else "Continue with Google (AWS Cognito PKCE)")
         }
         Spacer(Modifier.height(12.dp))
         OutlinedButton(

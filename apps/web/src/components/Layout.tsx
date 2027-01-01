@@ -14,7 +14,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { useLifeFormStore } from "../store/useLifeFormStore";
-import { getSupabaseClient } from "../lib/supabase";
+import { logoutCognitoSession } from "../lib/cognitoAuth";
 
 const NAV_ITEMS = [
   { to: "/", label: "Overview", icon: Activity },
@@ -25,13 +25,12 @@ const NAV_ITEMS = [
 ];
 
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { theme, toggleTheme, isOnline, user, localGuestMode, setSession, setLocalGuestMode } =
+  const { theme, toggleTheme, isOnline, session, user, localGuestMode, setSession, setLocalGuestMode } =
     useLifeFormStore();
   const navigate = useNavigate();
 
   const handleLogout = async () => {
-    const sb = getSupabaseClient();
-    if (sb) await sb.auth.signOut();
+    await logoutCognitoSession(session);
     setSession(null);
     setLocalGuestMode(false);
     navigate("/auth");

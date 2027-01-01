@@ -1,13 +1,23 @@
 import React, { useState } from "react";
-import { Download, ShieldCheck, Trash2, Upload } from "lucide-react";
+import { Cloud, Download, RefreshCw, ShieldCheck, Trash2, Upload } from "lucide-react";
+import {
+  deleteEncryptedVaultBackup,
+  downloadAndDecryptVaultBackup,
+  listEncryptedVaultBackups,
+  uploadEncryptedVaultBackup,
+  type RemoteBackupItem,
+} from "../lib/cloudBackup";
 import { createEncryptedBackupBundle, restoreEncryptedBackupBundle } from "../lib/cryptoVault";
 import { useLifeFormStore } from "../store/useLifeFormStore";
 
 export const ProfilePage: React.FC = () => {
-  const { profile, updateProfile, exportVaultSnapshot, restoreVaultSnapshot, clearAllLocalData } = useLifeFormStore();
+  const { profile, session, updateProfile, exportVaultSnapshot, restoreVaultSnapshot, clearAllLocalData } =
+    useLifeFormStore();
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [passphrase, setPassphrase] = useState("");
   const [backupStatus, setBackupStatus] = useState<string | null>(null);
+  const [cloudBackups, setCloudBackups] = useState<RemoteBackupItem[]>([]);
+  const [cloudBusy, setCloudBusy] = useState(false);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -53,6 +63,70 @@ export const ProfilePage: React.FC = () => {
   const handleDeleteLocal = async () => {
     await clearAllLocalData();
     setBackupStatus("All local encrypted records and profile data wiped from this browser.");
+  };
+
+  const handleCloudUpload = async () => {
+    if (!session) return;
+    setBackupStatus(null);
+    setCloudBusy(true);
+    try {
+      const backupId = `vault_${new Date().toISOString().replace(/[^0-9]/g, "").slice(0, 14)}`;
+      const uploaded = await uploadEncryptedVaultBackup(exportVaultSnapshot(), passphrase, backupId, session.access_token);
+      setBackupStatus(`Encrypted backup stored privately in S3 (${uploaded.objectKey}). Passphrase never leaves this browser.`);
+      setPassphrase("");
+      const items = await listEncryptedVaultBackups(session.access_token);
+      setCloudBackups(items);
+    } catch (err) {
+      setBackupStatus(err instanceof Error ? err.message : "Encrypted S3 backup upload failed.");
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleCloudRefresh = async () => {
+    if (!session) return;
+    setCloudBusy(true);
+    try {
+      const items = await listEncryptedVaultBackups(session.access_token);
+      setCloudBackups(items);
+    } catch (err) {
+      setBackupStatus(err instanceof Error ? err.message : "Unable to list encrypted S3 backups.");
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleCloudRestore = async (backupId: string) => {
+    if (!session) return;
+    setCloudBusy(true);
+    try {
+      const restored = await downloadAndDecryptVaultBackup<ReturnType<typeof exportVaultSnapshot>>(
+        backupId,
+        passphrase,
+        session.access_token
+      );
+      await restoreVaultSnapshot(restored);
+      setBackupStatus(`Decrypted and restored backup '${backupId}' into local IndexedDB vault.`);
+      setPassphrase("");
+    } catch (err) {
+      setBackupStatus(err instanceof Error ? err.message : "Failed to decrypt S3 backup (verify passphrase).");
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleCloudDelete = async (backupId: string) => {
+    if (!session) return;
+    setCloudBusy(true);
+    try {
+      await deleteEncryptedVaultBackup(backupId, session.access_token);
+      setCloudBackups((prev) => prev.filter((b) => b.backup_id !== backupId));
+      setBackupStatus(`Deleted encrypted S3 backup '${backupId}'.`);
+    } catch (err) {
+      setBackupStatus(err instanceof Error ? err.message : "Failed to delete S3 backup.");
+    } finally {
+      setCloudBusy(false);
+    }
   };
 
   return (
@@ -208,7 +282,55 @@ export const ProfilePage: React.FC = () => {
           >
             <Trash2 className="w-3.5 h-3.5" /> Wipe Local Vault
           </button>
+          {session && (
+            <>
+              <button
+                type="button"
+                disabled={cloudBusy}
+                onClick={handleCloudUpload}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0070C0] text-white text-xs font-semibold disabled:opacity-50"
+              >
+                <Cloud className="w-3.5 h-3.5" /> Upload Encrypted S3 Backup
+              </button>
+              <button
+                type="button"
+                disabled={cloudBusy}
+                onClick={handleCloudRefresh}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--lf-border)] text-xs font-semibold disabled:opacity-50"
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> List S3 Backups
+              </button>
+            </>
+          )}
         </div>
+        {cloudBackups.length > 0 && (
+          <div className="space-y-2 pt-2 border-t border-[var(--lf-border)]">
+            <div className="text-xs font-semibold text-[var(--lf-text-muted)]">Private Encrypted S3 Backups</div>
+            {cloudBackups.map((b) => (
+              <div key={b.backup_id} className="flex items-center justify-between text-xs p-2 rounded-lg bg-[var(--lf-bg)] border border-[var(--lf-border)]">
+                <span className="font-mono">{b.backup_id} ({Math.max(1, Math.round(b.size_bytes / 1024))} KB)</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={cloudBusy}
+                    onClick={() => handleCloudRestore(b.backup_id)}
+                    className="text-[#0070C0] font-semibold"
+                  >
+                    Restore
+                  </button>
+                  <button
+                    type="button"
+                    disabled={cloudBusy}
+                    onClick={() => handleCloudDelete(b.backup_id)}
+                    className="text-rose-600 font-semibold"
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
         {backupStatus && <p className="text-xs text-[var(--lf-text-muted)]">{backupStatus}</p>}
       </div>
     </div>

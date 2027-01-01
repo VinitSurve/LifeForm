@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw, ImageFont
 
 from app.core import auth as auth_module
+from app.core.config import Settings, get_settings
 from app.main import app
 
 
@@ -41,64 +42,102 @@ def test_real_rs256_jwt_verification_and_rejection(monkeypatch):
 
     monkeypatch.setattr(auth_module, "_jwks_client", lambda _url: StubJWKClient())
 
-    issuer = "https://fqbsbqvtfnvjlaaexibr.supabase.co/auth/v1"
+    test_settings = Settings(
+        cognito_region="ap-south-1",
+        cognito_user_pool_id="ap-south-1_E2ETestPool",
+        cognito_app_client_id="e2e-app-client-01",
+    )
+    app.dependency_overrides[get_settings] = lambda: test_settings
+    issuer = test_settings.resolved_cognito_issuer
     now = int(time.time())
 
     valid_token = jwt.encode(
-        {"sub": "user-uuid-123", "email": "synthetic@example.test", "role": "authenticated", "aud": "authenticated", "iss": issuer, "iat": now, "exp": now + 300},
+        {
+            "sub": "11111111-1111-4111-8111-111111111111",
+            "email": "synthetic@example.test",
+            "token_use": "id",
+            "aud": "e2e-app-client-01",
+            "iss": issuer,
+            "iat": now,
+            "exp": now + 300,
+        },
         priv,
         algorithm="RS256",
     )
     expired_token = jwt.encode(
-        {"sub": "user-uuid-123", "aud": "authenticated", "iss": issuer, "iat": now - 600, "exp": now - 10},
+        {
+            "sub": "11111111-1111-4111-8111-111111111111",
+            "token_use": "id",
+            "aud": "e2e-app-client-01",
+            "iss": issuer,
+            "iat": now - 600,
+            "exp": now - 10,
+        },
         priv,
         algorithm="RS256",
     )
     wrong_aud_token = jwt.encode(
-        {"sub": "user-uuid-123", "aud": "wrong-aud", "iss": issuer, "iat": now, "exp": now + 300},
+        {
+            "sub": "11111111-1111-4111-8111-111111111111",
+            "token_use": "id",
+            "aud": "wrong-aud",
+            "iss": issuer,
+            "iat": now,
+            "exp": now + 300,
+        },
         priv,
         algorithm="RS256",
     )
     bad_sig_token = jwt.encode(
-        {"sub": "user-uuid-123", "aud": "authenticated", "iss": issuer, "iat": now, "exp": now + 300},
+        {
+            "sub": "11111111-1111-4111-8111-111111111111",
+            "token_use": "id",
+            "aud": "e2e-app-client-01",
+            "iss": issuer,
+            "iat": now,
+            "exp": now + 300,
+        },
         other_priv,
         algorithm="RS256",
     )
 
-    with TestClient(app) as client:
-        # 1. Valid JWT succeeds
-        ok = client.post(
-            "/api/v1/analytics/baselines",
-            headers={"Authorization": f"Bearer {valid_token}"},
-            json={"height_cm": 175, "weight_kg": 70, "measurements": []},
-        )
-        assert ok.status_code == 200
-        assert ok.json()["bmi_context"]["bmi"] == 22.86
+    try:
+        with TestClient(app) as client:
+            # 1. Valid Cognito JWT succeeds
+            ok = client.post(
+                "/api/v1/analytics/baselines",
+                headers={"Authorization": f"Bearer {valid_token}"},
+                json={"height_cm": 175, "weight_kg": 70, "measurements": []},
+            )
+            assert ok.status_code == 200
+            assert ok.json()["bmi_context"]["bmi"] == 22.86
 
-        # 2. Expired JWT rejected
-        exp_res = client.post(
-            "/api/v1/analytics/baselines",
-            headers={"Authorization": f"Bearer {expired_token}"},
-            json={"measurements": []},
-        )
-        assert exp_res.status_code == 401
-        assert "expired" in exp_res.json()["message"].lower()
+            # 2. Expired JWT rejected
+            exp_res = client.post(
+                "/api/v1/analytics/baselines",
+                headers={"Authorization": f"Bearer {expired_token}"},
+                json={"measurements": []},
+            )
+            assert exp_res.status_code == 401
+            assert "expired" in exp_res.json()["message"].lower()
 
-        # 3. Wrong audience rejected
-        aud_res = client.post(
-            "/api/v1/analytics/baselines",
-            headers={"Authorization": f"Bearer {wrong_aud_token}"},
-            json={"measurements": []},
-        )
-        assert aud_res.status_code == 401
+            # 3. Wrong audience rejected
+            aud_res = client.post(
+                "/api/v1/analytics/baselines",
+                headers={"Authorization": f"Bearer {wrong_aud_token}"},
+                json={"measurements": []},
+            )
+            assert aud_res.status_code == 401
 
-        # 4. Tampered signature rejected
-        sig_res = client.post(
-            "/api/v1/analytics/baselines",
-            headers={"Authorization": f"Bearer {bad_sig_token}"},
-            json={"measurements": []},
-        )
-        assert sig_res.status_code == 401
+            # 4. Tampered signature rejected
+            sig_res = client.post(
+                "/api/v1/analytics/baselines",
+                headers={"Authorization": f"Bearer {bad_sig_token}"},
+                json={"measurements": []},
+            )
+            assert sig_res.status_code == 401
+    finally:
+        app.dependency_overrides.clear()
 
 
 def test_full_e2e_ocr_to_correction_to_analytics_to_what_if_to_ai(auth_client):

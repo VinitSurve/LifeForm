@@ -36,10 +36,14 @@ android {
                 }
             }
         }
-        val sbUrl = envProps.getProperty("VITE_SUPABASE_URL", "https://fqbsbqvtfnvjlaaexibr.supabase.co")
-        val sbAnon = envProps.getProperty("VITE_SUPABASE_PUBLISHABLE_KEY", "")
-        buildConfigField("String", "SUPABASE_URL", "\"$sbUrl\"")
-        buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"$sbAnon\"")
+        val cognitoRegion = envProps.getProperty("VITE_COGNITO_REGION", "ap-south-1")
+        val cognitoUserPoolId = envProps.getProperty("VITE_COGNITO_USER_POOL_ID", "")
+        val cognitoClientId = envProps.getProperty("VITE_COGNITO_CLIENT_ID", "")
+        val cognitoDomain = envProps.getProperty("VITE_COGNITO_DOMAIN", "")
+        buildConfigField("String", "COGNITO_REGION", "\"$cognitoRegion\"")
+        buildConfigField("String", "COGNITO_USER_POOL_ID", "\"$cognitoUserPoolId\"")
+        buildConfigField("String", "COGNITO_CLIENT_ID", "\"$cognitoClientId\"")
+        buildConfigField("String", "COGNITO_DOMAIN", "\"$cognitoDomain\"")
     }
 
     buildTypes {

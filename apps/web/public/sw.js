@@ -1,8 +1,8 @@
 // LIFEFORM Safe PWA Service Worker
 // SECURITY RULE: Cache ONLY public application shell & static icons.
-// NEVER cache /api/, health records, medical PDFs, or auth tokens.
+// NEVER cache /api/, health records, medical PDFs, or AWS Cognito / S3 requests.
 
-const SHELL_CACHE = "lifeform-shell-v1";
+const SHELL_CACHE = "lifeform-shell-v2";
 const SHELL_ASSETS = ["/", "/index.html", "/manifest.webmanifest", "/icons/lifeform-icon.svg"];
 
 self.addEventListener("install", (event) => {
@@ -23,10 +23,9 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== "GET") return;
-  // Never intercept API, auth providers, or S3 encrypted backup requests
+  // Never intercept API, Cognito auth, or AWS S3 encrypted backup requests
   if (
     url.pathname.startsWith("/api/") ||
-    url.hostname.includes("supabase.co") ||
     url.hostname.includes("amazoncognito.com") ||
     url.hostname.includes("amazonaws.com")
   ) {

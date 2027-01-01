@@ -24,8 +24,10 @@ describe("API integration & security boundaries", () => {
     fetchSpy.mockRestore();
   });
 
-  it("service worker explicitly bypasses /api/ and supabase.co so medical data is never cached", () => {
+  it("service worker bypasses /api/, Cognito, and S3 endpoints without Supabase references", () => {
     expect(swCode).toContain('url.pathname.startsWith("/api/")');
-    expect(swCode).toContain('url.hostname.includes("supabase.co")');
+    expect(swCode).toContain('url.hostname.includes("amazoncognito.com")');
+    expect(swCode).toContain('url.hostname.includes("amazonaws.com")');
+    expect(swCode).not.toContain("supabase");
   });
 });

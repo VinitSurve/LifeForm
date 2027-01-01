@@ -139,3 +139,42 @@ export async function downloadAndDecryptVaultBackup<T>(
   const encryptedJson = await s3Resp.text();
   return restoreEncryptedBackupBundle<T>(encryptedJson, passphrase);
 }
+
+export interface RemoteBackupItem {
+  backup_id: string;
+  object_key: string;
+  size_bytes: number;
+  last_modified: string;
+  etag: string;
+}
+
+export async function listEncryptedVaultBackups(
+  accessToken: string,
+  apiBase: string = API_BASE
+): Promise<RemoteBackupItem[]> {
+  const resp = await fetch(`${apiBase}/cloud/backups`, {
+    method: "GET",
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({ message: "Failed to list cloud backups." }));
+    throw new Error(err.message || "Failed to list cloud backups.");
+  }
+  const data = (await resp.json()) as { items?: RemoteBackupItem[] };
+  return data.items ?? [];
+}
+
+export async function deleteEncryptedVaultBackup(
+  backupId: string,
+  accessToken: string,
+  apiBase: string = API_BASE
+): Promise<void> {
+  const resp = await fetch(`${apiBase}/cloud/backups/${encodeURIComponent(backupId)}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({ message: "Failed to delete cloud backup." }));
+    throw new Error(err.message || "Failed to delete cloud backup.");
+  }
+}

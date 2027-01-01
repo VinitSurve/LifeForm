@@ -10,6 +10,8 @@ from app.services.aws_storage import (
     MAX_ENCRYPTED_BACKUP_BYTES,
     create_encrypted_backup_download_url,
     create_encrypted_backup_upload_url,
+    delete_user_encrypted_backup,
+    list_user_encrypted_backups,
     resolve_anatomy_asset_base_url,
 )
 
@@ -107,3 +109,26 @@ async def presign_encrypted_backup_download(
         "download_url": result.download_url,
         "expires_in_seconds": result.expires_in_seconds,
     }
+
+
+@router.get("/backups")
+async def list_my_encrypted_backups(
+    user: AuthenticatedUser = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    return {
+        "items": list_user_encrypted_backups(settings=settings, user_id=user.user_id),
+    }
+
+
+@router.delete("/backups/{backup_id}")
+async def delete_my_encrypted_backup(
+    backup_id: str,
+    user: AuthenticatedUser = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    return delete_user_encrypted_backup(
+        settings=settings,
+        user_id=user.user_id,
+        backup_id=backup_id,
+    )

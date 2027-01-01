@@ -1,29 +1,27 @@
 import React, { useState } from "react";
 import { ShieldCheck } from "lucide-react";
-import { getSupabaseClient, isSupabaseConfigured } from "../lib/supabase";
+import { getConfiguredAuthProvider } from "../lib/authProvider";
+import { beginCognitoLoginUrl } from "../lib/cognitoAuth";
 import { useLifeFormStore } from "../store/useLifeFormStore";
 
 export const AuthPage: React.FC = () => {
   const { setLocalGuestMode } = useLifeFormStore();
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const authDesc = getConfiguredAuthProvider();
 
-  const handleGoogleSignIn = async () => {
+  const handleCognitoAuth = async (identityProvider: "Google" | null, screenHint?: "signup" | "login") => {
     setError(null);
-    const sb = getSupabaseClient();
-    if (!sb) {
-      setError("Supabase environment variables are not configured in this browser build.");
+    if (!authDesc.configured) {
+      setError("AWS Cognito environment variables are not configured in this browser build.");
       return;
     }
-    setLoading(true);
-    const { error: oauthErr } = await sb.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo: `${window.location.origin}/`,
-      },
-    });
-    if (oauthErr) {
-      setError(oauthErr.message);
+    try {
+      setLoading(true);
+      const url = await beginCognitoLoginUrl({ identityProvider, screenHint });
+      window.location.assign(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to initialize Cognito PKCE login.");
       setLoading(false);
     }
   };
@@ -55,11 +53,20 @@ export const AuthPage: React.FC = () => {
         <div className="space-y-3">
           <button
             type="button"
-            disabled={loading || !isSupabaseConfigured}
-            onClick={handleGoogleSignIn}
+            disabled={loading || !authDesc.configured}
+            onClick={() => handleCognitoAuth("Google", "login")}
             className="w-full py-3 px-4 rounded-xl bg-[#0070C0] hover:bg-[#005ea3] disabled:opacity-50 text-white font-semibold text-sm transition-colors shadow-sm"
           >
-            {loading ? "Redirecting to Google…" : "Continue with Google (Supabase Auth)"}
+            {loading ? "Redirecting to AWS Cognito…" : "Continue with Google (AWS Cognito)"}
+          </button>
+
+          <button
+            type="button"
+            disabled={loading || !authDesc.configured}
+            onClick={() => handleCognitoAuth(null, "login")}
+            className="w-full py-2.5 px-4 rounded-xl border border-[var(--lf-border)] hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 text-sm font-medium transition-colors"
+          >
+            Sign In or Register with Cognito Hosted UI
           </button>
 
           <button
@@ -74,8 +81,8 @@ export const AuthPage: React.FC = () => {
         <div className="pt-4 border-t border-[var(--lf-border)] flex items-start gap-2.5 text-xs text-[var(--lf-text-muted)]">
           <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
           <span>
-            Privacy before convenience: Supabase handles account authentication only; sensitive health
-            documents are encrypted with Web Crypto AES-256-GCM inside IndexedDB.
+            Privacy before convenience: AWS Cognito handles OAuth 2.0 PKCE identity only; sensitive health
+            documents stay encrypted with Web Crypto AES-256-GCM inside IndexedDB.
           </span>
         </div>
       </div>

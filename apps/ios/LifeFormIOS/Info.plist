@@ -33,10 +33,14 @@
 	<string>LIFEFORM reads selected HealthKit metrics only with your explicit consent to display personal baselines locally.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>LIFEFORM uses the camera only to scan medical reports into your encrypted local vault.</string>
-	<key>SUPABASE_URL</key>
-	<string>$(SUPABASE_URL)</string>
-	<key>SUPABASE_PUBLISHABLE_KEY</key>
-	<string>$(SUPABASE_PUBLISHABLE_KEY)</string>
+	<key>COGNITO_REGION</key>
+	<string>$(COGNITO_REGION)</string>
+	<key>COGNITO_DOMAIN</key>
+	<string>$(COGNITO_DOMAIN)</string>
+	<key>COGNITO_CLIENT_ID</key>
+	<string>$(COGNITO_CLIENT_ID)</string>
+	<key>COGNITO_USER_POOL_ID</key>
+	<string>$(COGNITO_USER_POOL_ID)</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -1,9 +1,6 @@
 /**
- * Auth provider abstraction preserving Supabase Auth as active default
- * while preparing AWS Cognito User Pool (OAuth 2.0 PKCE) configuration.
+ * Auth & AWS asset endpoint configuration (Amazon Cognito OAuth 2.0 PKCE + CloudFront CDN).
  */
-
-export type AuthProviderKind = "supabase" | "cognito";
 
 export interface CognitoPublicConfig {
   region: string;
@@ -11,47 +8,44 @@ export interface CognitoPublicConfig {
   clientId: string;
   hostedUiDomain: string;
   redirectUri: string;
+  logoutUri: string;
 }
 
 export interface AuthProviderDescriptor {
-  provider: AuthProviderKind;
+  provider: "cognito";
   configured: boolean;
   label: string;
-  cognito?: CognitoPublicConfig;
+  cognito: CognitoPublicConfig;
 }
 
-export function getConfiguredAuthProvider(env: Record<string, string | undefined> = import.meta.env): AuthProviderDescriptor {
-  const rawProvider = (env.VITE_AUTH_PROVIDER || "supabase").toLowerCase().trim();
-  if (rawProvider === "cognito") {
-    const region = (env.VITE_COGNITO_REGION || "ap-south-1").trim();
-    const userPoolId = (env.VITE_COGNITO_USER_POOL_ID || "").trim();
-    const clientId = (env.VITE_COGNITO_CLIENT_ID || "").trim();
-    const hostedUiDomain = (env.VITE_COGNITO_DOMAIN || "").trim().replace(/^https?:\/\//, "").replace(/\/+$/, "");
-    const redirectUri =
-      (env.VITE_COGNITO_REDIRECT_URI || "").trim() ||
-      (typeof window !== "undefined" ? `${window.location.origin}/auth/callback` : "http://localhost:5173/auth/callback");
-    const configured = Boolean(userPoolId && clientId && hostedUiDomain);
+export function getConfiguredAuthProvider(
+  env: Record<string, string | undefined> = import.meta.env
+): AuthProviderDescriptor {
+  const region = (env.VITE_COGNITO_REGION || "ap-south-1").trim();
+  const userPoolId = (env.VITE_COGNITO_USER_POOL_ID || "").trim();
+  const clientId = (env.VITE_COGNITO_CLIENT_ID || "").trim();
+  const hostedUiDomain = (env.VITE_COGNITO_DOMAIN || "")
+    .trim()
+    .replace(/^https?:\/\//, "")
+    .replace(/\/+$/, "");
+  const defaultOrigin = typeof window !== "undefined" ? window.location.origin : "http://localhost:5173";
+  const redirectUri = (env.VITE_COGNITO_REDIRECT_URI || "").trim() || `${defaultOrigin}/auth/callback`;
+  const logoutUri = (env.VITE_COGNITO_LOGOUT_URI || "").trim() || `${defaultOrigin}/auth`;
+  const configured = Boolean(userPoolId && clientId && hostedUiDomain);
 
-    return {
-      provider: "cognito",
-      configured,
-      label: "AWS Cognito (Google Federated OAuth 2.0 PKCE)",
-      cognito: { region, userPoolId, clientId, hostedUiDomain, redirectUri },
-    };
-  }
-
-  const supabaseConfigured = Boolean(env.VITE_SUPABASE_URL && env.VITE_SUPABASE_PUBLISHABLE_KEY);
   return {
-    provider: "supabase",
-    configured: supabaseConfigured,
-    label: "Supabase Auth (Google OAuth 2.0)",
+    provider: "cognito",
+    configured,
+    label: "AWS Cognito (Google Federated OAuth 2.0 PKCE)",
+    cognito: { region, userPoolId, clientId, hostedUiDomain, redirectUri, logoutUri },
   };
 }
 
 export function buildCognitoAuthorizeUrl(
   config: CognitoPublicConfig,
   codeChallenge: string,
-  state: string
+  state: string,
+  options?: { identityProvider?: "Google" | null; screenHint?: "signup" | "login" }
 ): string {
   const params = new URLSearchParams({
     client_id: config.clientId,
@@ -61,12 +55,25 @@ export function buildCognitoAuthorizeUrl(
     code_challenge_method: "S256",
     code_challenge: codeChallenge,
     state,
-    identity_provider: "Google",
   });
-  return `https://${config.hostedUiDomain}/oauth2/authorize?${params.toString()}`;
+  if (options?.identityProvider === "Google") {
+    params.set("identity_provider", "Google");
+  }
+  const path = options?.screenHint === "signup" ? "/signup" : "/oauth2/authorize";
+  return `https://${config.hostedUiDomain}${path}?${params.toString()}`;
 }
 
-export function resolveAnatomyManifestBaseUrl(env: Record<string, string | undefined> = import.meta.env): string {
+export function buildCognitoLogoutUrl(config: CognitoPublicConfig): string {
+  const params = new URLSearchParams({
+    client_id: config.clientId,
+    logout_uri: config.logoutUri,
+  });
+  return `https://${config.hostedUiDomain}/logout?${params.toString()}`;
+}
+
+export function resolveAnatomyManifestBaseUrl(
+  env: Record<string, string | undefined> = import.meta.env
+): string {
   const cdnUrl = (env.VITE_ANATOMY_CDN_URL || "").trim().replace(/\/+$/, "");
   if (cdnUrl && cdnUrl.startsWith("https://")) {
     return cdnUrl.endsWith("/anatomy") ? cdnUrl : `${cdnUrl}/anatomy`;

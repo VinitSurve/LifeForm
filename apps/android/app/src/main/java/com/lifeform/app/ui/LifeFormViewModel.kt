@@ -6,9 +6,9 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.lifeform.app.BuildConfig
+import com.lifeform.app.auth.CognitoOAuthManager
 import com.lifeform.app.auth.OAuthResult
 import com.lifeform.app.auth.SessionCipherStore
-import com.lifeform.app.auth.SupabaseOAuthManager
 import com.lifeform.app.domain.HealthDocumentItem
 import com.lifeform.app.domain.MeasurementPoint
 import com.lifeform.app.domain.UserProfile
@@ -45,9 +45,9 @@ class LifeFormViewModel(application: Application) : AndroidViewModel(application
     private val cryptoVault = KeystoreCryptoVault(application)
     val healthConnect = HealthConnectManager(application)
 
-    private val oauthManager = SupabaseOAuthManager(
-        supabaseUrl = BuildConfig.SUPABASE_URL,
-        publishableKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY,
+    private val oauthManager = CognitoOAuthManager(
+        hostedUiDomain = BuildConfig.COGNITO_DOMAIN,
+        clientId = BuildConfig.COGNITO_CLIENT_ID,
         store = object : SessionCipherStore {
             override fun saveSessionJson(raw: String) = cryptoVault.saveSessionJson(raw)
             override fun loadSessionJson(): String? = cryptoVault.loadSessionJson()
@@ -84,7 +84,7 @@ class LifeFormViewModel(application: Application) : AndroidViewModel(application
                 is OAuthResult.Success -> _uiState.update {
                     it.copy(
                         isAuthenticated = true,
-                        authModeLabel = "Supabase Google OAuth (Verified)",
+                        authModeLabel = "AWS Cognito Google OAuth (Verified)",
                         userEmail = res.session.email,
                         authError = null,
                     )
@@ -114,7 +114,7 @@ class LifeFormViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun buildSupabaseGoogleOAuthIntent(): Intent {
+    fun buildCognitoGoogleOAuthIntent(): Intent {
         _uiState.update { it.copy(authError = null) }
         val url = oauthManager.beginGoogleOAuth()
         return Intent(Intent.ACTION_VIEW, Uri.parse(url))
@@ -135,7 +135,7 @@ class LifeFormViewModel(application: Application) : AndroidViewModel(application
                     it.copy(
                         isAuthenticated = true,
                         authLoading = false,
-                        authModeLabel = "Supabase Google OAuth (PKCE Verified)",
+                        authModeLabel = "AWS Cognito Google OAuth (PKCE Verified)",
                         userEmail = res.session.email,
                         authError = null,
                         statusMessage = "Verified OAuth session active.",

@@ -134,9 +134,10 @@
   - Monorepo root: Enabled → build spec uses `amplify.yml` at repository root (or select `apps/web`).
   - Build Settings: Repository includes `amplify.yml` configured for `pnpm --filter @lifeform/web build` outputting `apps/web/dist`.
 - **Environment Variables in Amplify Console:**
-  - `VITE_AUTH_PROVIDER=supabase` (keep Supabase working until Step 7 cutover)
-  - `VITE_SUPABASE_URL=https://fqbsbqvtfnvjlaaexibr.supabase.co`
-  - `VITE_SUPABASE_PUBLISHABLE_KEY=<your-publishable-key>`
+  - `VITE_COGNITO_REGION=ap-south-1`
+  - `VITE_COGNITO_USER_POOL_ID=<your-user-pool-id>`
+  - `VITE_COGNITO_CLIENT_ID=<your-app-client-id>`
+  - `VITE_COGNITO_DOMAIN=<your-domain>.auth.ap-south-1.amazoncognito.com`
   - `VITE_API_BASE_URL=<your-deployed-fastapi-https-url>/api/v1` (leave unset or localhost only for local dev)
 - **Custom Headers / SPA Rewrite:**
   - Rewrites and redirects: `</^[^.]+$|\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|glb|gltf|webmanifest)$)([^.]+$)/>` → `/index.html` (`200 Rewrite`).
@@ -144,8 +145,8 @@
 
 ---
 
-## Step 7: Amazon Cognito User Pool (Optional Auth Cutover — Keep Supabase Working First)
-- **Status:** `Not started`
+## Step 7: Amazon Cognito User Pool (Shared Identity Across Web, Android, iOS & FastAPI)
+- **Status:** `Waiting for user`
 - **Console Navigation:** `Amazon Cognito` → `User pools` → `Create user pool`
 - **Region:** `ap-south-1`
 - **Recommended Name:** `lifeform-users-pool`
@@ -157,13 +158,12 @@
     - `http://127.0.0.1:5173/auth/callback`
     - `https://main.<amplify-app-id>.amplifyapp.com/auth/callback`
     - `lifeform://auth/callback` (Android & iOS PKCE deep link)
-  - Allowed sign-out URLs: Same origins without `/auth/callback`.
-- **Safe Zero-Downtime Cutover Sequence (Not active yet — Supabase remains active):**
-  1. Set backend `AUTH_PROVIDER=dual` first (accepts **both** valid Supabase JWTs and Cognito JWTs simultaneously).
-  2. Note **ID-Token vs Access-Token Claim Contract:** FastAPI [`verify_cognito_jwt`](file:///Users/vinit/Vinit/LifeForm/backend/app/core/auth.py) accepts Cognito ID tokens (`token_use="id"`, `aud=<client_id>`, includes `email`) and Cognito Access tokens (`token_use="access"`, `client_id=<client_id>`, `email` omitted by Cognito unless queried from `/oauth2/userInfo`). Send Cognito ID tokens (or enrich profile from `/oauth2/userInfo`) when downstream endpoints expect `user.email`.
-  3. Test Cognito login on staging/local Web after implementing `/auth/callback` code exchange (`VITE_AUTH_PROVIDER=cognito`, `VITE_COGNITO_DOMAIN`, `VITE_COGNITO_CLIENT_ID`, `VITE_COGNITO_REGION=ap-south-1`).
-  4. Update Android & iOS OAuth endpoints only after Web/backend Cognito round-trip passes.
-- **Verification:** FastAPI `backend/tests/test_aws_adapters.py` validates Cognito `RS256` JWKS verification (`id` and `access` token claim paths) and `dual` mode; live Cognito login awaits manual User Pool creation.
+  - Allowed sign-out URLs: `http://localhost:5173/auth`, `https://main.<amplify-app-id>.amplifyapp.com/auth`.
+- **Cognito Cutover & Token Contract:**
+  1. Web, Android (`COGNITO_DOMAIN`, `COGNITO_CLIENT_ID`), iOS (`Info.plist`), and FastAPI (`COGNITO_USER_POOL_ID`, `COGNITO_APP_CLIENT_ID`, `COGNITO_REGION`) are now wired natively to AWS Cognito OAuth 2.0 PKCE & JWKS.
+  2. FastAPI [`verify_cognito_jwt`](file:///Users/vinit/Vinit/LifeForm/backend/app/core/auth.py) accepts Cognito ID tokens (`token_use="id"`, `aud=<client_id>`, includes `email`) and Cognito Access tokens (`token_use="access"`, `client_id=<client_id>`).
+  3. Existing legacy account holders should sign in with federated Google or run Cognito password reset after exporting mapping templates via [`export_cognito_import_template.py`](file:///Users/vinit/Vinit/LifeForm/scripts/migration/export_cognito_import_template.py) (see `docs/SUPABASE_REMOVAL_PLAN.md`).
+- **Verification:** FastAPI `backend/tests/test_aws_adapters.py`, `CognitoOAuthTest.kt`, `LifeFormCoreTests.swift`, and `apps/web/tests/awsConfig.test.ts` validate Cognito `RS256` JWKS & PKCE exchange offline; live Cognito login awaits User Pool creation.
 
 ---
 

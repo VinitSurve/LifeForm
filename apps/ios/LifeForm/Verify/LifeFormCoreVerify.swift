@@ -15,16 +15,17 @@ private final class InMemoryOAuthStore: OAuthSessionCipherStore, @unchecked Send
 
 private final class FakeOAuthTransport: AuthSessionTransport, @unchecked Sendable {
     var calls: [String] = []
-    func postJSON(url: URL, headers: [String: String], body: Data) async throws -> (Int, Data) {
-        calls.append("POST \(url.absoluteString)")
-        if url.path.contains("/logout") { return (204, Data()) }
-        let json = #"{"access_token":"acc-ios-1","refresh_token":"ref-ios-2","expires_in":3600,"user":{"id":"ios-u1","email":"ios@example.test"}}"#
+    func postForm(url: URL, headers: [String: String], body: Data) async throws -> (Int, Data) {
+        let bodyStr = String(data: body, encoding: .utf8) ?? ""
+        calls.append("POST \(url.absoluteString)|\(bodyStr)")
+        if url.path.contains("/oauth2/revoke") { return (200, Data()) }
+        let json = #"{"id_token":"eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJpb3MtdTEiLCJlbWFpbCI6Imlvc0BleGFtcGxlLnRlc3QifQ.sig","access_token":"acc-ios-1","refresh_token":"ref-ios-2","expires_in":3600}"#
         return (200, Data(json.utf8))
     }
 
     func get(url: URL, headers: [String: String]) async throws -> (Int, Data) {
         calls.append("GET \(url.absoluteString)")
-        let json = #"{"id":"ios-u1","email":"ios@example.test"}"#
+        let json = #"{"sub":"ios-u1","email":"ios@example.test"}"#
         return (200, Data(json.utf8))
     }
 }
@@ -68,13 +69,13 @@ struct LifeFormCoreVerify {
         precondition(out.metrics["Cumulative (30 d)"] == "1800.0 g", "Sugar cumulative math mismatch")
         precondition(out.cannotPredict.contains("Cannot predict disease"), "Missing safety boundary")
 
-        // 4. PKCE OAuth verification: unsolicited, CSRF mismatch, expiry, code exchange, replay, refresh, logout
+        // 4. Cognito PKCE OAuth verification: unsolicited, CSRF mismatch, expiry, code exchange, replay, refresh, revoke/logout
         var nowSec: TimeInterval = 1_000_000_000
         let store = InMemoryOAuthStore()
         let transport = FakeOAuthTransport()
-        let oauth = SupabaseOAuthClient(
-            supabaseURL: "https://example.supabase.co",
-            publishableKey: "pk_test",
+        let oauth = CognitoOAuthClient(
+            hostedUIDomain: "lifeform.auth.ap-south-1.amazoncognito.com",
+            clientID: "ios-client-1",
             store: store,
             transport: transport,
             nowEpochSec: { nowSec }
@@ -105,9 +106,10 @@ struct LifeFormCoreVerify {
         precondition(transport.calls.contains(where: { $0.contains("grant_type=refresh_token") }), "Expected refresh call")
 
         await oauth.logout()
+        precondition(transport.calls.contains(where: { $0.contains("/oauth2/revoke") }), "Expected revoke call")
         precondition(store.sessionData == nil, "Expected cleared session after logout")
         _ = state
 
-        print("LifeFormCoreVerify: ALL 4 VERIFICATION SUITES (INCLUDING PKCE OAUTH) PASSED")
+        print("LifeFormCoreVerify: ALL 4 VERIFICATION SUITES (INCLUDING COGNITO PKCE OAUTH) PASSED")
     }
 }

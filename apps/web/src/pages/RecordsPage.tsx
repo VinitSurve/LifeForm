@@ -96,7 +96,7 @@ export const RecordsPage: React.FC = () => {
               {uploading ? "Running local OCR extraction…" : "Choose PDF or Image for Local OCR"}
             </span>
             <p className="text-xs text-[var(--lf-text-muted)] mt-1">
-              Stored locally in AES-GCM vault; never uploaded to Supabase Storage.
+              Stored locally in AES-GCM vault; never uploaded plaintext to cloud storage.
             </p>
           </label>
           {error && <p className="text-xs text-rose-600">{error}</p>}

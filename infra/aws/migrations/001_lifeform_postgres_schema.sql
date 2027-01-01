@@ -1,12 +1,13 @@
--- LIFEFORM Amazon RDS PostgreSQL Schema Migration (v1)
--- Preserves the local-first, privacy-by-design boundary from supabase/migrations/20270101000000_minimal_account_metadata.sql.
--- IMPORTANT: Do NOT store plaintext medical PDFs, unencrypted clinical notes, or encryption passphrases here.
+-- LIFEFORM Amazon RDS PostgreSQL Schema Migration (v1 — Cognito/AWS Native)
+-- Local-first privacy boundary: medical PDFs and raw lab texts remain encrypted on client devices.
+-- This schema stores account preferences, user profile metadata, document SHA-256 provenance,
+-- timeline index entries, observation summaries, encrypted backup pointers, and hashed audit events.
 
 BEGIN;
 
 CREATE TABLE IF NOT EXISTS public.account_preferences (
   user_id UUID PRIMARY KEY,
-  auth_provider TEXT NOT NULL DEFAULT 'supabase' CHECK (auth_provider IN ('supabase', 'cognito')),
+  auth_provider TEXT NOT NULL DEFAULT 'cognito' CHECK (auth_provider = 'cognito'),
   preferred_language TEXT NOT NULL DEFAULT 'en',
   measurement_unit_system TEXT NOT NULL DEFAULT 'metric' CHECK (measurement_unit_system IN ('metric', 'imperial')),
   consent_local_analytics BOOLEAN NOT NULL DEFAULT TRUE,
@@ -16,6 +17,28 @@ CREATE TABLE IF NOT EXISTS public.account_preferences (
   deletion_requested_at TIMESTAMPTZ NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.user_profiles (
+  user_id UUID PRIMARY KEY REFERENCES public.account_preferences(user_id) ON DELETE CASCADE,
+  display_name TEXT NOT NULL DEFAULT '',
+  date_of_birth TEXT NOT NULL DEFAULT '',
+  biological_sex_context TEXT NOT NULL DEFAULT 'unspecified'
+    CHECK (biological_sex_context IN ('unspecified', 'female', 'male', 'intersex')),
+  height_cm DOUBLE PRECISION NULL CHECK (height_cm IS NULL OR (height_cm >= 30 AND height_cm <= 280)),
+  weight_kg DOUBLE PRECISION NULL CHECK (weight_kg IS NULL OR (weight_kg >= 1 AND weight_kg <= 500)),
+  personal_goals TEXT NOT NULL DEFAULT '',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.identity_mappings (
+  cognito_sub UUID PRIMARY KEY,
+  legacy_user_id UUID UNIQUE NOT NULL,
+  email_sha256 CHAR(64) NOT NULL,
+  migration_method TEXT NOT NULL CHECK (
+    migration_method IN ('google_oidc_reconcile', 'cognito_password_reset_import', 'manual_verified')
+  ),
+  migrated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS public.medical_record_metadata (

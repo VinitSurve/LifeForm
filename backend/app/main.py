@@ -1,5 +1,6 @@
 """LIFEFORM FastAPI application entrypoint."""
 
+from contextlib import asynccontextmanager
 from uuid import uuid4
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -7,12 +8,21 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.router import api_router
 from app.core.config import get_settings
+from app.core.database import close_all_pools
 from app.core.errors import (
     LifeFormError,
     generic_http_error_handler,
     lifeform_error_handler,
     validation_error_handler,
 )
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    try:
+        yield
+    finally:
+        close_all_pools()
 
 
 def create_app() -> FastAPI:
@@ -22,6 +32,7 @@ def create_app() -> FastAPI:
         version="1.0.0",
         openapi_url=f"{settings.api_prefix}/openapi.json",
         docs_url=f"{settings.api_prefix}/docs",
+        lifespan=_lifespan,
     )
 
     app.add_middleware(
