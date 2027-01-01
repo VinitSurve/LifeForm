@@ -6,7 +6,11 @@ from uuid import uuid4
 
 from PIL import Image
 from pypdf import PdfReader
-import pytesseract
+
+try:
+    import pytesseract
+except ImportError:
+    pytesseract = None  # type: ignore[assignment]
 
 from app.core.errors import LifeFormError
 from app.schemas.domain import ExtractedLabValue, OCRExtractionResponse
@@ -152,22 +156,38 @@ def extract_medical_document(filename: str, content_bytes: bytes) -> OCRExtracti
             extracted_values=extracted,
         )
 
-    # Image upload (PNG / JPG / WEBP / TIFF)
     try:
         img = Image.open(io.BytesIO(content_bytes)).convert("RGB")
     except Exception as exc:
         raise LifeFormError(400, "VALIDATION_ERROR", "Unsupported or corrupted image file.") from exc
 
-    ocr_data = pytesseract.image_to_data(img, output_type=pytesseract.Output.DICT)
-    confs = [int(c) for c in ocr_data.get("conf", []) if str(c).lstrip("-").isdigit() and int(c) >= 0]
-    avg_conf = (sum(confs) / len(confs) / 100.0) if confs else 0.65
-    txt = pytesseract.image_to_string(img).strip()
-    extracted = _extract_values_from_text(txt, filename, 1, avg_conf)
+    if pytesseract is None:
+        return OCRExtractionResponse(
+            document_name=filename,
+            file_type="image",
+            page_count=1,
+            ocr_engine="tesseract_unavailable",
+            raw_text_preview="Server Tesseract OCR binary is unavailable in this serverless runtime; use client-side OCR or manual entry.",
+            extracted_values=[],
+        )
+
+    try:
+        ocr_data = pytesseract.image_to_data(img, output_type=pytesseract.Output.DICT)
+        confs = [int(c) for c in ocr_data.get("conf", []) if str(c).lstrip("-").isdigit() and int(c) >= 0]
+        avg_conf = (sum(confs) / len(confs) / 100.0) if confs else 0.65
+        txt = pytesseract.image_to_string(img).strip()
+        engine = "tesseract"
+    except Exception:
+        txt = ""
+        avg_conf = 0.0
+        engine = "tesseract_unavailable"
+
+    extracted = _extract_values_from_text(txt, filename, 1, avg_conf) if txt else []
     return OCRExtractionResponse(
         document_name=filename,
         file_type="image",
         page_count=1,
-        ocr_engine="tesseract",
-        raw_text_preview=txt[:1200],
+        ocr_engine=engine,
+        raw_text_preview=txt[:1200] if txt else "Image uploaded; confirm or enter values manually below.",
         extracted_values=extracted,
     )

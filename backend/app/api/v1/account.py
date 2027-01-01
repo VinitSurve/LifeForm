@@ -9,17 +9,17 @@ from pydantic import BaseModel, Field
 from app.core.auth import AuthenticatedUser, get_current_user
 from app.core.config import Settings, get_settings
 from app.core.errors import LifeFormError
-from app.services import db_repository
+from app.services import account_store
 
 router = APIRouter(prefix="/account", tags=["account"])
 
 
 def _require_db(settings: Settings) -> None:
-    if not settings.database_url.strip():
+    if settings.resolved_db_backend == "none":
         raise LifeFormError(
             503,
             "DATABASE_NOT_CONFIGURED",
-            "RDS PostgreSQL DATABASE_URL is not configured in this environment.",
+            "No persistent account database is configured in this environment.",
         )
 
 
@@ -91,7 +91,7 @@ async def get_my_profile(
     settings: Settings = Depends(get_settings),
 ) -> dict:
     _require_db(settings)
-    return db_repository.get_profile_and_preferences(settings, user.user_id)
+    return account_store.get_profile_and_preferences(settings, user.user_id)
 
 
 @router.put("/profile")
@@ -101,7 +101,7 @@ async def update_my_profile(
     settings: Settings = Depends(get_settings),
 ) -> dict:
     _require_db(settings)
-    return db_repository.upsert_profile_and_preferences(settings, user.user_id, payload.model_dump())
+    return account_store.upsert_profile_and_preferences(settings, user.user_id, payload.model_dump())
 
 
 @router.delete("/profile")
@@ -110,7 +110,7 @@ async def delete_my_account_data(
     settings: Settings = Depends(get_settings),
 ) -> dict:
     _require_db(settings)
-    return db_repository.delete_account_and_metadata(settings, user.user_id)
+    return account_store.delete_account_and_metadata(settings, user.user_id)
 
 
 @router.get("/records")
@@ -119,7 +119,7 @@ async def list_my_records_metadata(
     settings: Settings = Depends(get_settings),
 ) -> dict:
     _require_db(settings)
-    return {"items": db_repository.list_record_metadata(settings, user.user_id)}
+    return {"items": account_store.list_record_metadata(settings, user.user_id)}
 
 
 @router.post("/records")
@@ -129,7 +129,7 @@ async def create_my_record_metadata(
     settings: Settings = Depends(get_settings),
 ) -> dict:
     _require_db(settings)
-    return db_repository.create_record_metadata(settings, user.user_id, payload.model_dump())
+    return account_store.create_record_metadata(settings, user.user_id, payload.model_dump())
 
 
 @router.delete("/records/{record_id}")
@@ -139,7 +139,7 @@ async def delete_my_record_metadata(
     settings: Settings = Depends(get_settings),
 ) -> dict:
     _require_db(settings)
-    db_repository.delete_record_metadata(settings, user.user_id, record_id)
+    account_store.delete_record_metadata(settings, user.user_id, record_id)
     return {"deleted": True, "id": record_id}
 
 
@@ -149,7 +149,7 @@ async def list_my_timeline(
     settings: Settings = Depends(get_settings),
 ) -> dict:
     _require_db(settings)
-    return {"items": db_repository.list_timeline_entries(settings, user.user_id)}
+    return {"items": account_store.list_timeline_entries(settings, user.user_id)}
 
 
 @router.post("/timeline")
@@ -159,7 +159,7 @@ async def create_my_timeline_entry(
     settings: Settings = Depends(get_settings),
 ) -> dict:
     _require_db(settings)
-    return db_repository.create_timeline_entry(settings, user.user_id, payload.model_dump())
+    return account_store.create_timeline_entry(settings, user.user_id, payload.model_dump())
 
 
 @router.put("/timeline/{entry_id}")
@@ -170,7 +170,7 @@ async def update_my_timeline_entry(
     settings: Settings = Depends(get_settings),
 ) -> dict:
     _require_db(settings)
-    return db_repository.update_timeline_entry(settings, user.user_id, entry_id, payload.model_dump())
+    return account_store.update_timeline_entry(settings, user.user_id, entry_id, payload.model_dump())
 
 
 @router.delete("/timeline/{entry_id}")
@@ -180,7 +180,7 @@ async def delete_my_timeline_entry(
     settings: Settings = Depends(get_settings),
 ) -> dict:
     _require_db(settings)
-    db_repository.delete_timeline_entry(settings, user.user_id, entry_id)
+    account_store.delete_timeline_entry(settings, user.user_id, entry_id)
     return {"deleted": True, "id": entry_id}
 
 
@@ -190,7 +190,7 @@ async def list_my_observations(
     settings: Settings = Depends(get_settings),
 ) -> dict:
     _require_db(settings)
-    return {"items": db_repository.list_observations(settings, user.user_id)}
+    return {"items": account_store.list_observations(settings, user.user_id)}
 
 
 @router.post("/observations")
@@ -200,7 +200,7 @@ async def create_my_observation(
     settings: Settings = Depends(get_settings),
 ) -> dict:
     _require_db(settings)
-    return db_repository.create_observation(settings, user.user_id, payload.model_dump())
+    return account_store.create_observation(settings, user.user_id, payload.model_dump())
 
 
 @router.put("/observations/{observation_id}")
@@ -211,7 +211,7 @@ async def update_my_observation(
     settings: Settings = Depends(get_settings),
 ) -> dict:
     _require_db(settings)
-    return db_repository.update_observation(settings, user.user_id, observation_id, payload.model_dump())
+    return account_store.update_observation(settings, user.user_id, observation_id, payload.model_dump())
 
 
 @router.delete("/observations/{observation_id}")
@@ -221,5 +221,5 @@ async def delete_my_observation(
     settings: Settings = Depends(get_settings),
 ) -> dict:
     _require_db(settings)
-    db_repository.delete_observation(settings, user.user_id, observation_id)
+    account_store.delete_observation(settings, user.user_id, observation_id)
     return {"deleted": True, "id": observation_id}

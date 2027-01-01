@@ -1,11 +1,48 @@
-"""Deterministic personal baseline and longitudinal trend calculations using NumPy, Pandas & SciPy."""
+"""Deterministic personal baseline and longitudinal trend calculations."""
 
 from collections import defaultdict
-import numpy as np
-import pandas as pd
-from scipy import stats
+from datetime import timezone
+import statistics
+
+try:
+    import numpy as np
+    import pandas as pd
+    from scipy import stats
+
+    _HAS_SCIPY_STACK = True
+except ImportError:
+    _HAS_SCIPY_STACK = False
 
 from app.schemas.domain import BaselineRequest, BaselineResponse, BMIContext, MetricSummary
+
+
+def _linear_slope_per_day(points: list) -> tuple[float | None, float]:
+    """Return ordinary-least-squares slope (per day) and elapsed span in days."""
+    ts_list = [
+        (p.recorded_at if p.recorded_at.tzinfo else p.recorded_at.replace(tzinfo=timezone.utc))
+        for p in points
+    ]
+    t0 = ts_list[0]
+    days = [(ts - t0).total_seconds() / 86400.0 for ts in ts_list]
+    vals = [float(p.value) for p in points]
+
+    if _HAS_SCIPY_STACK:
+        df = pd.DataFrame({"ts": pd.to_datetime(ts_list, utc=True), "val": vals})
+        np_days = (df["ts"] - df["ts"].iloc[0]).dt.total_seconds().to_numpy() / 86400.0
+        if np.allclose(np_days, np_days[0]):
+            return None, 0.0
+        res = stats.linregress(np_days, df["val"].to_numpy())
+        return float(res.slope), max(float(np_days[-1] - np_days[0]), 1.0)
+
+    if max(days) - min(days) <= 1e-8:
+        return None, 0.0
+    mx = sum(days) / len(days)
+    my = sum(vals) / len(vals)
+    denom = sum((x - mx) ** 2 for x in days)
+    if denom <= 1e-12:
+        return None, 0.0
+    slope = sum((x - mx) * (y - my) for x, y in zip(days, vals)) / denom
+    return float(slope), max(days[-1] - days[0], 1.0)
 
 
 def compute_bmi_context(height_cm: float | None, weight_kg: float | None) -> BMIContext | None:
@@ -43,14 +80,14 @@ def compute_baselines_and_trends(req: BaselineRequest) -> BaselineResponse:
 
     for metric_type, points in sorted(grouped.items()):
         ordered = sorted(points, key=lambda p: p.recorded_at)
-        values = np.array([p.value for p in ordered], dtype=float)
+        values = [float(p.value) for p in ordered]
         latest = ordered[-1]
 
         count = len(ordered)
-        mean_val = float(np.mean(values))
-        median_val = float(np.median(values))
-        min_val = float(np.min(values))
-        max_val = float(np.max(values))
+        mean_val = float(statistics.mean(values))
+        median_val = float(statistics.median(values))
+        min_val = float(min(values))
+        max_val = float(max(values))
         delta_prev = round(float(values[-1] - values[-2]), 3) if count >= 2 else None
 
         if count < 3:
@@ -64,26 +101,18 @@ def compute_baselines_and_trends(req: BaselineRequest) -> BaselineResponse:
             warnings.append(f"{metric_type}: insufficient data ({count} point(s)) for trend line.")
         else:
             completeness = "limited" if count < 6 else "adequate"
-            df = pd.DataFrame(
-                {
-                    "ts": pd.to_datetime([p.recorded_at for p in ordered], utc=True),
-                    "val": values,
-                }
-            )
-            days = (df["ts"] - df["ts"].iloc[0]).dt.total_seconds().to_numpy() / 86400.0
-            if np.allclose(days, days[0]):
+            raw_slope, span_days = _linear_slope_per_day(ordered)
+            if raw_slope is None:
                 trend_dir = "insufficient_data"
                 slope_per_day = None
                 ctx_note = "All points share the same timestamp; distinct dates are needed for a time trend."
             else:
-                res = stats.linregress(days, df["val"].to_numpy())
-                slope_per_day = round(float(res.slope), 5)
-                span_days = max(float(days[-1] - days[0]), 1.0)
-                total_change = res.slope * span_days
+                slope_per_day = round(raw_slope, 5)
+                total_change = raw_slope * span_days
                 rel_change = abs(total_change) / max(abs(mean_val), 1e-6)
                 if rel_change < 0.02:
                     trend_dir = "stable"
-                elif res.slope > 0:
+                elif raw_slope > 0:
                     trend_dir = "increasing"
                 else:
                     trend_dir = "decreasing"

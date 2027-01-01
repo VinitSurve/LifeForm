@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     s3_backup_kms_key_id: str = ""
     s3_anatomy_bucket: str = ""
     cloudfront_anatomy_domain: str = ""
+    db_backend: str = "auto"
+    dynamodb_account_table: str = ""
+    dynamodb_backup_table: str = ""
+    backup_audit_lambda_name: str = ""
     database_url: str = ""
     db_pool_min_size: int = 1
     db_pool_max_size: int = 5
@@ -42,7 +46,13 @@ class Settings(BaseSettings):
 
     @property
     def repo_root(self) -> Path:
-        return Path(__file__).resolve().parents[3]
+        root = Path(__file__).resolve().parents[3]
+        if (root / "packages").exists() or (root / "assets").exists():
+            return root
+        lambda_root = Path(__file__).resolve().parents[2]
+        if (lambda_root / "packages").exists() or (lambda_root / "assets").exists():
+            return lambda_root
+        return root
 
     @property
     def resolved_cognito_issuer(self) -> str:
@@ -58,7 +68,18 @@ class Settings(BaseSettings):
         return f"{issuer}/.well-known/jwks.json" if issuer else ""
 
     @property
+    def resolved_db_backend(self) -> str:
+        mode = self.db_backend.strip().lower()
+        if mode == "postgres" or (mode == "auto" and bool(self.database_url.strip())):
+            return "postgres" if self.database_url.strip() else "none"
+        if mode == "dynamodb" or (mode == "auto" and bool(self.dynamodb_account_table.strip())):
+            return "dynamodb" if self.dynamodb_account_table.strip() else "none"
+        return "none"
+
+    @property
     def aws_backup_configured(self) -> bool:
+        if self.storage_provider == "dynamodb_encrypted_backup":
+            return bool(self.dynamodb_backup_table.strip())
         return self.storage_provider == "s3_encrypted_backup" and bool(self.s3_backup_bucket.strip())
 
 

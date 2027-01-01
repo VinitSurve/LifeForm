@@ -1,0 +1,36 @@
+name: Deploy LIFEFORM Backend (Zero-Cost AWS Lambda OIDC)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "packages/contracts/**"
+      - "assets/anatomy/manifest.json"
+      - "scripts/deploy_lambda_zero_cost.sh"
+      - ".github/workflows/deploy-aws.yml"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy-backend-lambdas:
+    name: Deploy FastAPI & Audit Lambdas via OIDC
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Configure AWS Credentials via GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::821859831844:role/lifeform-github-actions-deploy-role
+          aws-region: ap-south-1
+
+      - name: Build and Deploy Always-Free Lambdas
+        run: bash scripts/deploy_lambda_zero_cost.sh

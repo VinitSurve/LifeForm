@@ -93,16 +93,22 @@ export async function uploadEncryptedVaultBackup(
     bucket: string;
     object_key: string;
     upload_url: string;
+    direct_upload?: boolean;
     required_headers: Record<string, string>;
+  };
+
+  const putHeaders: Record<string, string> = {
+    ...presigned.required_headers,
+    ...(presigned.direct_upload ? { Authorization: `Bearer ${accessToken}` } : {}),
   };
 
   const putResp = await fetch(presigned.upload_url, {
     method: "PUT",
-    headers: presigned.required_headers,
+    headers: putHeaders,
     body: encryptedJson,
   });
   if (!putResp.ok) {
-    throw new Error(`Encrypted S3 upload failed with HTTP ${putResp.status}.`);
+    throw new Error(`Encrypted backup upload failed with HTTP ${putResp.status}.`);
   }
 
   return {
@@ -130,13 +136,19 @@ export async function downloadAndDecryptVaultBackup<T>(
     throw new Error(err.message || "Failed to authorize backup download.");
   }
 
-  const presigned = (await presignResp.json()) as { download_url: string };
-  const s3Resp = await fetch(presigned.download_url, { method: "GET" });
-  if (!s3Resp.ok) {
-    throw new Error(`Encrypted S3 download failed with HTTP ${s3Resp.status}.`);
+  const presigned = (await presignResp.json()) as {
+    download_url: string;
+    direct_download?: boolean;
+  };
+  const dlResp = await fetch(presigned.download_url, {
+    method: "GET",
+    headers: presigned.direct_download ? { Authorization: `Bearer ${accessToken}` } : undefined,
+  });
+  if (!dlResp.ok) {
+    throw new Error(`Encrypted backup download failed with HTTP ${dlResp.status}.`);
   }
 
-  const encryptedJson = await s3Resp.text();
+  const encryptedJson = await dlResp.text();
   return restoreEncryptedBackupBundle<T>(encryptedJson, passphrase);
 }
 

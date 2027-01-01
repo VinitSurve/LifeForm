@@ -1,18 +1,24 @@
-"""Amazon RDS PostgreSQL connection pooling and health diagnostics (psycopg_pool)."""
+"""PostgreSQL / Always-Free DynamoDB connection management and health diagnostics."""
 
 from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import dataclass
 from threading import Lock
-from typing import Iterator
+from typing import Any, Iterator
 
-from psycopg_pool import ConnectionPool
+import boto3
+from botocore.config import Config
+
+try:
+    from psycopg_pool import ConnectionPool
+except ImportError:  # Lightweight Lambda runtime using DynamoDB Always Free
+    ConnectionPool = Any  # type: ignore[assignment,misc]
 
 from app.core.config import Settings
 
 _POOL_LOCK = Lock()
-_POOLS: dict[tuple[str, int, int], ConnectionPool] = {}
+_POOLS: dict[tuple[str, int, int], Any] = {}
 
 
 @dataclass(frozen=True)
@@ -24,9 +30,9 @@ class DatabaseHealthStatus:
     detail: str
 
 
-def get_connection_pool(settings: Settings) -> ConnectionPool | None:
+def get_connection_pool(settings: Settings) -> Any | None:
     dsn = settings.database_url.strip()
-    if not dsn:
+    if not dsn or ConnectionPool is Any:
         return None
     key = (dsn, settings.db_pool_min_size, settings.db_pool_max_size)
     with _POOL_LOCK:
@@ -48,7 +54,7 @@ def get_connection_pool(settings: Settings) -> ConnectionPool | None:
 def get_db_connection(settings: Settings) -> Iterator:
     pool = get_connection_pool(settings)
     if pool is None:
-        raise RuntimeError("DATABASE_URL is not configured.")
+        raise RuntimeError("DATABASE_URL is not configured or psycopg_pool unavailable.")
     with pool.connection() as conn:
         yield conn
 
@@ -64,15 +70,40 @@ def close_all_pools() -> None:
 
 
 def check_database_health(settings: Settings) -> DatabaseHealthStatus:
-    dsn = settings.database_url.strip()
-    if not dsn:
+    backend = settings.resolved_db_backend
+    if backend == "none":
         return DatabaseHealthStatus(
             configured=False,
             reachable=False,
-            dialect="postgresql",
+            dialect="local_vault",
             pool_active=False,
-            detail="DATABASE_URL not configured; running local encrypted vault mode.",
+            detail="Remote persistence not configured; running local encrypted vault mode.",
         )
+
+    if backend == "dynamodb":
+        table_name = settings.dynamodb_account_table.strip()
+        try:
+            client = boto3.client(
+                "dynamodb",
+                region_name=settings.aws_region,
+                config=Config(connect_timeout=4, read_timeout=6, retries={"max_attempts": 2}),
+            )
+            desc = client.describe_table(TableName=table_name)["Table"]
+            return DatabaseHealthStatus(
+                configured=True,
+                reachable=desc.get("TableStatus") == "ACTIVE",
+                dialect="dynamodb_always_free",
+                pool_active=False,
+                detail=f"DynamoDB table status: {desc.get('TableStatus', 'UNKNOWN')}.",
+            )
+        except Exception as exc:
+            return DatabaseHealthStatus(
+                configured=True,
+                reachable=False,
+                dialect="dynamodb_always_free",
+                pool_active=False,
+                detail=f"DynamoDB check failed ({type(exc).__name__}).",
+            )
 
     try:
         with get_db_connection(settings) as conn:
