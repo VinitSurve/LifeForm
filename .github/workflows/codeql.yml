@@ -57,16 +57,36 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Pre-resolve SwiftPM Graph Before Tracer Starts
-        working-directory: apps/ios
-        run: swift package resolve
+      - name: Resolve Toolchain & SDK Paths Before Tracer Starts
+        run: |
+          echo "SWIFTC_BIN=$(xcrun --find swiftc)" >> "$GITHUB_ENV"
+          echo "IOS_SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)" >> "$GITHUB_ENV"
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           languages: swift
           build-mode: manual
-      - name: Build SwiftPM Core & Verify Targets for CodeQL
-        working-directory: apps/ios
-        run: swift build --disable-sandbox --target LifeFormCoreVerify
+      - name: Build Swift Core, Verify & iOS App Targets for CodeQL
+        run: |
+          BUILD_DIR="${RUNNER_TEMP}/lifeform-swift-codeql"
+          rm -rf "$BUILD_DIR" && mkdir -p "$BUILD_DIR"
+          "$SWIFTC_BIN" -whole-module-optimization -parse-as-library \
+            -emit-module -emit-module-path "${BUILD_DIR}/LifeFormCore.swiftmodule" \
+            -c -module-name LifeFormCore apps/ios/LifeForm/Core/*.swift \
+            -o "${BUILD_DIR}/LifeFormCore.o"
+          "$SWIFTC_BIN" -I "$BUILD_DIR" -parse-as-library \
+            -c -module-name LifeFormCoreVerify apps/ios/LifeForm/Verify/*.swift \
+            -o "${BUILD_DIR}/LifeFormCoreVerify.o"
+          "$SWIFTC_BIN" -whole-module-optimization -parse-as-library \
+            -sdk "$IOS_SDK" -target arm64-apple-ios17.0-simulator \
+            -emit-module -emit-module-path "${BUILD_DIR}/LifeFormCore.swiftmodule" \
+            -c -module-name LifeFormCore apps/ios/LifeForm/Core/*.swift \
+            -o "${BUILD_DIR}/LifeFormCoreIOS.o"
+          "$SWIFTC_BIN" -whole-module-optimization \
+            -sdk "$IOS_SDK" -target arm64-apple-ios17.0-simulator \
+            -I "$BUILD_DIR" -parse-as-library \
+            -c -module-name LifeFormApp apps/ios/LifeForm/App/*.swift \
+            -o "${BUILD_DIR}/LifeFormApp.o"
+          rm -rf "$BUILD_DIR"
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           category: "/language:swift"

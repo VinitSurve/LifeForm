@@ -35,7 +35,7 @@ class SlidingWindowRateLimiter:
         cutoff = ts - self.window_seconds
         with self._lock:
             if len(self._hits) >= self.max_tracked_keys and bucket_key not in self._hits:
-                # Prune stale buckets deterministically to prevent unbounded memory growth
+                # Prune expired buckets first; never discard active, unexpired caller quotas
                 stale = [
                     k for k, dq in self._hits.items()
                     if not dq or dq[-1] <= cutoff
@@ -43,8 +43,9 @@ class SlidingWindowRateLimiter:
                 for k in stale:
                     del self._hits[k]
                 if len(self._hits) >= self.max_tracked_keys:
-                    oldest_key = next(iter(self._hits))
-                    del self._hits[oldest_key]
+                    earliest_hit = min((dq[0] for dq in self._hits.values() if dq), default=ts)
+                    retry_after = max(1, int(earliest_hit + self.window_seconds - ts) + 1)
+                    return False, retry_after
 
             dq = self._hits.setdefault(bucket_key, deque())
             while dq and dq[0] <= cutoff:

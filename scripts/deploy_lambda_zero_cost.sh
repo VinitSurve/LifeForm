@@ -129,14 +129,29 @@ if ! aws lambda get-function-url-config --region "${REGION}" --function-name "${
     --no-cli-pager >/dev/null
 fi
 
-aws lambda add-permission \
+if ! aws lambda get-policy --region "${REGION}" --function-name "${API_FN}" --query Policy --output text 2>/dev/null | grep -q '"FunctionURLAllowPublicAccess"'; then
+  aws lambda add-permission \
+    --region "${REGION}" \
+    --function-name "${API_FN}" \
+    --statement-id FunctionURLAllowPublicAccess \
+    --action lambda:InvokeFunctionUrl \
+    --principal "*" \
+    --function-url-auth-type NONE \
+    --no-cli-pager >/dev/null
+fi
+
+# Reconcile FunctionURLAllowInvoke so upgrades replace any prior unconditioned statement cleanly
+REMOVE_ERR=""
+if ! REMOVE_ERR="$(aws lambda remove-permission \
   --region "${REGION}" \
   --function-name "${API_FN}" \
-  --statement-id FunctionURLAllowPublicAccess \
-  --action lambda:InvokeFunctionUrl \
-  --principal "*" \
-  --function-url-auth-type NONE \
-  --no-cli-pager >/dev/null 2>&1 || true
+  --statement-id FunctionURLAllowInvoke \
+  --no-cli-pager 2>&1)"; then
+  if ! echo "${REMOVE_ERR}" | grep -q "ResourceNotFoundException"; then
+    echo "Failed to remove existing FunctionURLAllowInvoke statement: ${REMOVE_ERR}" >&2
+    exit 1
+  fi
+fi
 
 # Enforce lambda:InvokedViaFunctionUrl=true so external callers cannot invoke Lambda directly outside Function URLs
 aws lambda add-permission \
@@ -146,10 +161,17 @@ aws lambda add-permission \
   --action lambda:InvokeFunction \
   --principal "*" \
   --invoked-via-function-url \
-  --no-cli-pager >/dev/null 2>&1 || true
+  --no-cli-pager >/dev/null
 
 for lg in "/aws/lambda/${API_FN}" "/aws/lambda/${AUDIT_FN}"; do
-  aws logs put-retention-policy --log-group-name "${lg}" --retention-in-days 30 --region "${REGION}" --no-cli-pager 2>/dev/null || true
+  LG_ERR=""
+  if ! LG_ERR="$(aws logs create-log-group --log-group-name "${lg}" --region "${REGION}" --no-cli-pager 2>&1)"; then
+    if ! echo "${LG_ERR}" | grep -q "ResourceAlreadyExistsException"; then
+      echo "Failed to create log group ${lg}: ${LG_ERR}" >&2
+      exit 1
+    fi
+  fi
+  aws logs put-retention-policy --log-group-name "${lg}" --retention-in-days 30 --region "${REGION}" --no-cli-pager
 done
 
 FUNCTION_URL="$(aws lambda get-function-url-config --region "${REGION}" --function-name "${API_FN}" --query FunctionUrl --output text)"

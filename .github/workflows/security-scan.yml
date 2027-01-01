@@ -9,8 +9,8 @@ on:
     - cron: "29 4 * * 1"
 
 permissions:
+  # Read-only repository access for Gitleaks, Trivy filesystem scan, and dependency audits
   contents: read
-  security-events: write
 
 jobs:
   gitleaks:

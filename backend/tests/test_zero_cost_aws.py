@@ -26,13 +26,46 @@ class _FakeDynamoTable:
     def __init__(self, key_fields: tuple[str, str], table_name: str):
         self.key_fields = key_fields
         self.items: dict[tuple[str, str], dict] = {}
+        self.consistent_reads: list[str] = []
 
         class _ConditionalFailed(Exception):
             pass
 
         self._cond_err = _ConditionalFailed
+        table_ref = self
+
+        def _transact_write_items(TransactItems: list[dict]):  # noqa: N803
+            from boto3.dynamodb.types import TypeDeserializer
+
+            deser = TypeDeserializer()
+            staged_puts: list[tuple[tuple[str, str], dict]] = []
+            staged_deletes: list[tuple[str, str]] = []
+            for entry in TransactItems:
+                if "Delete" in entry:
+                    d = entry["Delete"]
+                    key = (
+                        str(deser.deserialize(d["Key"][table_ref.key_fields[0]])),
+                        str(deser.deserialize(d["Key"][table_ref.key_fields[1]])),
+                    )
+                    cur = table_ref.items.get(key)
+                    if "ConditionExpression" in d:
+                        expected = deser.deserialize(d["ExpressionAttributeValues"][":gen"])
+                        if not cur or cur.get("active_generation") != expected:
+                            raise _ConditionalFailed("TransactionCanceledException: ConditionalCheckFailed")
+                    staged_deletes.append(key)
+                elif "Put" in entry:
+                    raw_item = {k: deser.deserialize(v) for k, v in entry["Put"]["Item"].items()}
+                    staged_puts.append((table_ref._key_of(raw_item), raw_item))
+            for k in staged_deletes:
+                table_ref.items.pop(k, None)
+            for k, v in staged_puts:
+                table_ref.items[k] = v
+
         self.meta = SimpleNamespace(
-            client=SimpleNamespace(exceptions=SimpleNamespace(ConditionalCheckFailedException=_ConditionalFailed))
+            client=SimpleNamespace(
+                exceptions=SimpleNamespace(ConditionalCheckFailedException=_ConditionalFailed),
+                transact_write_items=_transact_write_items,
+            )
         )
 
     def _key_of(self, d: dict) -> tuple[str, str]:
@@ -44,7 +77,9 @@ class _FakeDynamoTable:
             raise self._cond_err("Already exists")
         self.items[key] = dict(Item)
 
-    def get_item(self, Key: dict):  # noqa: N803
+    def get_item(self, Key: dict, ConsistentRead: bool = False):  # noqa: N803
+        if ConsistentRead:
+            self.consistent_reads.append(str(Key.get(self.key_fields[1], "")))
         key = self._key_of(Key)
         item = self.items.get(key)
         return {"Item": dict(item)} if item else {}
@@ -485,4 +520,126 @@ def test_dynamodb_partial_chunk_upload_preserves_prior_backup_and_cleans_orphans
 
     # Deleting backup removes manifest, v1 chunks, AND orphaned generation chunks
     dynamodb_backup_storage.delete_dynamodb_encrypted_backup(settings, uid, "resilient_vault1")
+    assert fake_table.items == {}
+
+
+def test_dynamodb_backup_utf8_byte_chunking_and_consistent_reads(monkeypatch):
+    fake_table = _FakeDynamoTable(("user_id", "backup_id"), "lifeform-encrypted-backups")
+    monkeypatch.setattr(dynamodb_backup_storage, "_get_table", lambda _s: (fake_table, "lifeform-encrypted-backups"))
+    settings = Settings(
+        storage_provider="dynamodb_encrypted_backup",
+        dynamodb_backup_table="lifeform-encrypted-backups",
+    )
+    uid = "11111111-1111-1111-1111-111111111111"
+
+    # 110,000 4-byte emoji chars -> < 280K characters, but ~440 KB UTF-8 bytes (> single DDB item)
+    raw_bytes = json.dumps(
+        {
+            "format": "LIFEFORM_ENCRYPTED_BACKUP_V1",
+            "cipher": "AES-256-GCM",
+            "kdf": "PBKDF2-SHA256-250000",
+            "salt": [1, 2, 3],
+            "iv": [4, 5, 6],
+            "ciphertext": [9, 8, 7],
+            "note": "\U0001f9ec" * 110_000,
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+    assert len(raw_bytes.decode("utf-8")) < dynamodb_backup_storage.CHUNK_SIZE_BYTES
+    assert len(raw_bytes) > dynamodb_backup_storage.CHUNK_SIZE_BYTES
+
+    saved = dynamodb_backup_storage.put_encrypted_backup_blob(settings, uid, "emoji_vault_2027", raw_bytes)
+    assert saved["chunk_count"] >= 2
+
+    for (_pk, sk), row in fake_table.items.items():
+        if "#CHUNK#" in sk:
+            assert len(str(row["chunk_data"]).encode("utf-8")) <= dynamodb_backup_storage.CHUNK_SIZE_BYTES
+
+    restored = dynamodb_backup_storage.get_encrypted_backup_blob(settings, uid, "emoji_vault_2027")
+    assert restored.encode("utf-8") == raw_bytes
+    assert "emoji_vault_2027" in fake_table.consistent_reads
+
+
+def test_dynamodb_backup_get_restarts_cleanly_on_concurrent_overwrite(monkeypatch):
+    fake_table = _FakeDynamoTable(("user_id", "backup_id"), "lifeform-encrypted-backups")
+    monkeypatch.setattr(dynamodb_backup_storage, "_get_table", lambda _s: (fake_table, "lifeform-encrypted-backups"))
+    settings = Settings(
+        storage_provider="dynamodb_encrypted_backup",
+        dynamodb_backup_table="lifeform-encrypted-backups",
+    )
+    uid = "11111111-1111-1111-1111-111111111111"
+
+    v1 = json.dumps(
+        {
+            "format": "LIFEFORM_ENCRYPTED_BACKUP_V1",
+            "cipher": "AES-256-GCM",
+            "kdf": "PBKDF2-SHA256-250000",
+            "salt": [1, 2],
+            "iv": [3, 4],
+            "ciphertext": [1] * 120_000,
+        }
+    ).encode("utf-8")
+    v2 = json.dumps(
+        {
+            "format": "LIFEFORM_ENCRYPTED_BACKUP_V1",
+            "cipher": "AES-256-GCM",
+            "kdf": "PBKDF2-SHA256-250000",
+            "salt": [1, 2],
+            "iv": [3, 4],
+            "ciphertext": [2] * 125_000,
+        }
+    ).encode("utf-8")
+    dynamodb_backup_storage.put_encrypted_backup_blob(settings, uid, "race_vault_2027", v1)
+
+    orig_get_item = fake_table.get_item
+    triggered = {"done": False}
+
+    def _raced_get_item(Key: dict, ConsistentRead: bool = False):  # noqa: N803
+        res = orig_get_item(Key=Key, ConsistentRead=ConsistentRead)
+        if not triggered["done"] and "#CHUNK#" in str(Key.get("backup_id", "")):
+            # Simulate concurrent overwrite deleting gen1 chunks right before GET reads them
+            triggered["done"] = True
+            fake_table.get_item = orig_get_item
+            dynamodb_backup_storage.put_encrypted_backup_blob(settings, uid, "race_vault_2027", v2)
+            return orig_get_item(Key=Key, ConsistentRead=ConsistentRead)
+        return res
+
+    fake_table.get_item = _raced_get_item
+    restored = dynamodb_backup_storage.get_encrypted_backup_blob(settings, uid, "race_vault_2027")
+    assert restored.encode("utf-8") == v2
+
+
+def test_dynamodb_concurrent_delete_aborts_chunked_put_with_conflict(monkeypatch):
+    fake_table = _FakeDynamoTable(("user_id", "backup_id"), "lifeform-encrypted-backups")
+    monkeypatch.setattr(dynamodb_backup_storage, "_get_table", lambda _s: (fake_table, "lifeform-encrypted-backups"))
+    settings = Settings(
+        storage_provider="dynamodb_encrypted_backup",
+        dynamodb_backup_table="lifeform-encrypted-backups",
+    )
+    uid = "11111111-1111-1111-1111-111111111111"
+
+    large_env = json.dumps(
+        {
+            "format": "LIFEFORM_ENCRYPTED_BACKUP_V1",
+            "cipher": "AES-256-GCM",
+            "kdf": "PBKDF2-SHA256-250000",
+            "salt": [1, 2],
+            "iv": [3, 4],
+            "ciphertext": [7] * 120_000,
+        }
+    ).encode("utf-8")
+
+    orig_tx = fake_table.meta.client.transact_write_items
+
+    def _delete_before_commit(TransactItems: list[dict]):  # noqa: N803
+        # Simulate DELETE racing in after chunks were uploaded and right before manifest commit
+        fake_table.meta.client.transact_write_items = orig_tx
+        dynamodb_backup_storage.delete_dynamodb_encrypted_backup(settings, uid, "conflict_vault1")
+        return orig_tx(TransactItems=TransactItems)
+
+    fake_table.meta.client.transact_write_items = _delete_before_commit
+    with pytest.raises(LifeFormError) as err:
+        dynamodb_backup_storage.put_encrypted_backup_blob(settings, uid, "conflict_vault1", large_env)
+    assert err.value.status_code == 409
+    assert err.value.error_code == "CONFLICT"
     assert fake_table.items == {}

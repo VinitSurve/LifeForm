@@ -43,14 +43,6 @@ def create_app() -> FastAPI:
         lifespan=_lifespan,
     )
 
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=settings.cors_origin_list,
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
-
     def _apply_security_headers(response, path: str, request_id: str) -> None:
         response.headers["X-Request-Id"] = request_id
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -118,6 +110,15 @@ def create_app() -> FastAPI:
             )
         )
         return response
+
+    # Register CORS AFTER custom HTTP middleware so CORS headers wrap 429 & error responses too.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origin_list,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
     app.add_exception_handler(LifeFormError, lifeform_error_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)

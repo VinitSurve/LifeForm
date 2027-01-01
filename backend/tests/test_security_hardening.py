@@ -197,3 +197,65 @@ def test_rate_limit_ignores_spoofed_xff_and_forged_auth_rotation(monkeypatch, ca
         assert "/account/profile" in joined_logs
     finally:
         rate_limiter.reset()
+
+
+def test_rate_limiter_preserves_active_quota_under_key_saturation():
+    from app.core.rate_limit import SlidingWindowRateLimiter
+
+    limiter = SlidingWindowRateLimiter(window_seconds=60, max_Tracked_keys=64)
+    for idx in range(3):
+        allowed, _ = limiter.check_and_record("sensitive:caller-a", limit=3, now=100.0 + idx * 0.1)
+        assert allowed is True
+    blocked, _ = limiter.check_and_record("sensitive:caller-a", limit=3, now=100.5)
+    assert blocked is False
+
+    # Flood up to max_tracked_keys distinct keys within the active window
+    for n in range(100):
+        limiter.check_and_record(f"sensitive:flood-{n}", limit=3, now=101.0)
+
+    # Original caller's unexpired quota must still be enforced (not evicted)
+    still_blocked, _ = limiter.check_and_record("sensitive:caller-a", limit=3, now=102.0)
+    assert still_blocked is False
+    # Quota restores once the window actually expires
+    after_window, _ = limiter.check_and_record("sensitive:caller-a", limit=3, now=165.0)
+    assert after_window is True
+
+
+def test_cors_headers_present_on_rate_limited_429_response(monkeypatch):
+    from app import main as main_mod
+    from app.core.rate_limit import rate_limiter
+
+    rate_limiter.reset()
+    test_settings = Settings(
+        require_auth=True,
+        rate_limit_enabled=True,
+        rate_limit_default_rpm=1,
+        rate_limit_sensitive_rpm=1,
+    )
+    monkeypatch.setattr(main_mod, "get_settings", lambda: test_settings)
+    client = TestClient(create_app())
+    origin = "http://localhost:5173"
+    try:
+        r1 = client.get("/api/v1/account/profile", headers={"Origin": origin})
+        assert r1.status_code == 401
+        assert r1.headers.get("access-control-allow-origin") == origin
+
+        r2 = client.get("/api/v1/account/profile", headers={"Origin": origin})
+        assert r2.status_code == 429
+        assert r2.headers.get("access-control-allow-origin") == origin
+    finally:
+        rate_limiter.reset()
+
+
+def test_ocr_rejects_over_25_megapixel_image():
+    import io
+    from PIL import Image
+    from app.services import ocr
+
+    # 5100 x 5100 = 26,010,000 pixels (> 25 MP), tiny PNG bytes on wire
+    buf = io.BytesIO()
+    Image.new("L", (5100, 5100), color=255).save(buf, format="PNG")
+    with pytest.raises(LifeFormError) as exc:
+        ocr.extract_medical_document("oversized_scan.png", buf.getvalue())
+    assert exc.value.status_code == 400
+    assert exc.value.error_code == "VALIDATION_ERROR"
