@@ -6,27 +6,88 @@ import SwiftUI
 import Vision
 #endif
 
+private final class KeychainCipherStore: OAuthSessionCipherStore, @unchecked Sendable {
+    private let vault: CryptoKeychainVault
+    init(vault: CryptoKeychainVault) { self.vault = vault }
+    func saveSession(_ data: Data) throws { try vault.saveSession(data) }
+    func loadSession() throws -> Data? { try vault.loadSession() }
+    func clearSession() { vault.clearSession() }
+    func savePendingPkce(_ data: Data) throws { try vault.savePendingPkce(data) }
+    func loadPendingPkce() throws -> Data? { try vault.loadPendingPkce() }
+    func clearPendingPkce() { vault.clearPendingPkce() }
+}
+
 @MainActor
 public final class LifeFormAppState: ObservableObject {
     @Published public var isAuthenticated = false
     @Published public var authModeLabel = ""
+    @Published public var authError: String?
+    @Published public var userEmail: String?
     @Published public var vault = VaultState()
     @Published public var statusMessage: String?
 
     private let storage = CryptoKeychainVault()
+    private let oauthClient: SupabaseOAuthClient
 
-    public init() {}
+    public init() {
+        let sbURL = (Bundle.main.object(forInfoDictionaryKey: "SUPABASE_URL") as? String)
+            ?? "https://fqbsbqvtfnvjlaaexibr.supabase.co"
+        let sbKey = (Bundle.main.object(forInfoDictionaryKey: "SUPABASE_PUBLISHABLE_KEY") as? String) ?? ""
+        self.oauthClient = SupabaseOAuthClient(
+            supabaseURL: sbURL,
+            publishableKey: sbKey,
+            store: KeychainCipherStore(vault: storage)
+        )
+        Task { await restoreVerifiedSession() }
+    }
 
     public func enterLocalVaultMode() {
         isAuthenticated = true
+        authError = nil
         authModeLabel = "Local CryptoKit AES-GCM Vault"
     }
 
+    public func beginGoogleOAuth() -> URL? {
+        authError = nil
+        return try? oauthClient.beginGoogleOAuth()
+    }
+
     public func handleOAuthCallback(url: URL) {
-        if url.scheme == "lifeform", url.host == "auth" {
+        Task {
+            let res = await oauthClient.handleCallback(url: url)
+            switch res {
+            case .success(let session):
+                isAuthenticated = true
+                authError = nil
+                userEmail = session.email
+                authModeLabel = "Supabase Google OAuth (PKCE Verified)"
+                statusMessage = "Authenticated via verified Supabase PKCE session."
+            case .failure(let reason):
+                isAuthenticated = false
+                authError = reason
+            }
+        }
+    }
+
+    public func restoreVerifiedSession() async {
+        guard let res = await oauthClient.restoreAndVerifySession() else { return }
+        switch res {
+        case .success(let session):
             isAuthenticated = true
-            authModeLabel = "Supabase Google OAuth"
-            statusMessage = "Authenticated via Supabase OAuth callback."
+            userEmail = session.email
+            authModeLabel = "Supabase Google OAuth (Verified)"
+        case .failure(let reason):
+            isAuthenticated = false
+            authError = reason
+        }
+    }
+
+    public func signOut() {
+        Task {
+            await oauthClient.logout()
+            isAuthenticated = false
+            userEmail = nil
+            authModeLabel = ""
         }
     }
 
@@ -109,6 +170,7 @@ public struct LifeFormRootView: View {
 
 private struct AuthGateView: View {
     @ObservedObject var appState: LifeFormAppState
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(spacing: 20) {
@@ -125,10 +187,22 @@ private struct AuthGateView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
 
+            if let err = appState.authError {
+                Text(err)
+                    .font(.footnote)
+                    .foregroundColor(.red)
+                    .multilineTextAlignment(.center)
+                    .padding(10)
+                    .background(Color.red.opacity(0.1))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+            }
+
             Button {
-                appState.enterLocalVaultMode()
+                if let url = appState.beginGoogleOAuth() {
+                    openURL(url)
+                }
             } label: {
-                Text("Unlock Local CryptoKit Vault")
+                Text("Continue with Google (Supabase PKCE)")
                     .font(.headline)
                     .frame(maxWidth: .infinity)
                     .padding()
@@ -136,7 +210,17 @@ private struct AuthGateView: View {
                     .foregroundColor(.white)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
             }
-            .padding(.top, 12)
+            .padding(.top, 8)
+
+            Button {
+                appState.enterLocalVaultMode()
+            } label: {
+                Text("Unlock Local CryptoKit Vault")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding()
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(LifeFormDesign.brandBlue, lineWidth: 1.5))
+            }
 
             Text("Health records are encrypted locally using CryptoKit AES-256-GCM and Keychain keys. Supabase handles identity only.")
                 .font(.footnote)
@@ -282,6 +366,9 @@ private struct ProfileTabView: View {
                 }
             }
             Section("Privacy") {
+                Button("Sign Out") {
+                    appState.signOut()
+                }
                 Button("Wipe Local Encrypted Vault", role: .destructive) {
                     appState.wipeLocalVault()
                 }

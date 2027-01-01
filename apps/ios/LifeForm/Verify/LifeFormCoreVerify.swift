@@ -2,9 +2,36 @@ import CryptoKit
 import Foundation
 import LifeFormCore
 
+private final class InMemoryOAuthStore: OAuthSessionCipherStore, @unchecked Sendable {
+    var sessionData: Data?
+    var pendingData: Data?
+    func saveSession(_ data: Data) throws { sessionData = data }
+    func loadSession() throws -> Data? { sessionData }
+    func clearSession() { sessionData = nil }
+    func savePendingPkce(_ data: Data) throws { pendingData = data }
+    func loadPendingPkce() throws -> Data? { pendingData }
+    func clearPendingPkce() { pendingData = nil }
+}
+
+private final class FakeOAuthTransport: AuthSessionTransport, @unchecked Sendable {
+    var calls: [String] = []
+    func postJSON(url: URL, headers: [String: String], body: Data) async throws -> (Int, Data) {
+        calls.append("POST \(url.absoluteString)")
+        if url.path.contains("/logout") { return (204, Data()) }
+        let json = #"{"access_token":"acc-ios-1","refresh_token":"ref-ios-2","expires_in":3600,"user":{"id":"ios-u1","email":"ios@example.test"}}"#
+        return (200, Data(json.utf8))
+    }
+
+    func get(url: URL, headers: [String: String]) async throws -> (Int, Data) {
+        calls.append("GET \(url.absoluteString)")
+        let json = #"{"id":"ios-u1","email":"ios@example.test"}"#
+        return (200, Data(json.utf8))
+    }
+}
+
 @main
 struct LifeFormCoreVerify {
-    static func main() throws {
+    static func main() async throws {
         // 1. CryptoKit AES-256-GCM seal & open round-trip
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let vault = CryptoKeychainVault(storageDirectory: tempDir)
@@ -41,6 +68,46 @@ struct LifeFormCoreVerify {
         precondition(out.metrics["Cumulative (30 d)"] == "1800.0 g", "Sugar cumulative math mismatch")
         precondition(out.cannotPredict.contains("Cannot predict disease"), "Missing safety boundary")
 
-        print("LifeFormCoreVerify: ALL 3 VERIFICATION SUITES PASSED")
+        // 4. PKCE OAuth verification: unsolicited, CSRF mismatch, expiry, code exchange, replay, refresh, logout
+        var nowSec: TimeInterval = 1_000_000_000
+        let store = InMemoryOAuthStore()
+        let transport = FakeOAuthTransport()
+        let oauth = SupabaseOAuthClient(
+            supabaseURL: "https://example.supabase.co",
+            publishableKey: "pk_test",
+            store: store,
+            transport: transport,
+            nowEpochSec: { nowSec }
+        )
+
+        let unsolicited = await oauth.handleCallback(url: URL(string: "lifeform://auth/callback?code=c0&state=s0")!)
+        if case .success = unsolicited { fatalError("Unsolicited callback must fail") }
+
+        let authURL = try oauth.beginGoogleOAuth()
+        let state = URLComponents(url: authURL, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "state" })?.value ?? ""
+        let badState = await oauth.handleCallback(url: URL(string: "lifeform://auth/callback?code=c1&state=tampered")!)
+        if case .success = badState { fatalError("Mismatched CSRF state must fail") }
+
+        let authURL2 = try oauth.beginGoogleOAuth()
+        let state2 = URLComponents(url: authURL2, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "state" })?.value ?? ""
+        let ok = await oauth.handleCallback(url: URL(string: "lifeform://auth/callback?code=c2&state=\(state2)")!)
+        guard case .success(let sess) = ok else { fatalError("Valid PKCE callback failed") }
+        precondition(sess.email == "ios@example.test", "Expected verified user email")
+
+        let authURL3 = try oauth.beginGoogleOAuth()
+        let state3 = URLComponents(url: authURL3, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "state" })?.value ?? ""
+        let replay = await oauth.handleCallback(url: URL(string: "lifeform://auth/callback?code=c2&state=\(state3)")!)
+        if case .success = replay { fatalError("Replayed authorization code must fail") }
+
+        nowSec += 4000
+        let restored = await oauth.restoreAndVerifySession()
+        guard case .success = restored else { fatalError("Session refresh failed") }
+        precondition(transport.calls.contains(where: { $0.contains("grant_type=refresh_token") }), "Expected refresh call")
+
+        await oauth.logout()
+        precondition(store.sessionData == nil, "Expected cleared session after logout")
+        _ = state
+
+        print("LifeFormCoreVerify: ALL 4 VERIFICATION SUITES (INCLUDING PKCE OAUTH) PASSED")
     }
 }

@@ -5,6 +5,10 @@ import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.lifeform.app.BuildConfig
+import com.lifeform.app.auth.OAuthResult
+import com.lifeform.app.auth.SessionCipherStore
+import com.lifeform.app.auth.SupabaseOAuthManager
 import com.lifeform.app.domain.HealthDocumentItem
 import com.lifeform.app.domain.MeasurementPoint
 import com.lifeform.app.domain.UserProfile
@@ -18,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.time.Instant
@@ -25,6 +30,9 @@ import java.time.Instant
 data class AppUiState(
     val isAuthenticated: Boolean = false,
     val authModeLabel: String = "",
+    val authError: String? = null,
+    val authLoading: Boolean = false,
+    val userEmail: String? = null,
     val vault: VaultState = VaultState(),
     val healthConnectStatus: HealthConnectAvailability = HealthConnectAvailability.UNAVAILABLE,
     val healthConnectGranted: Boolean = false,
@@ -37,11 +45,25 @@ class LifeFormViewModel(application: Application) : AndroidViewModel(application
     private val cryptoVault = KeystoreCryptoVault(application)
     val healthConnect = HealthConnectManager(application)
 
+    private val oauthManager = SupabaseOAuthManager(
+        supabaseUrl = BuildConfig.SUPABASE_URL,
+        publishableKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY,
+        store = object : SessionCipherStore {
+            override fun saveSessionJson(raw: String) = cryptoVault.saveSessionJson(raw)
+            override fun loadSessionJson(): String? = cryptoVault.loadSessionJson()
+            override fun clearSession() = cryptoVault.clearSession()
+            override fun savePendingPkceJson(raw: String) = cryptoVault.savePendingPkceJson(raw)
+            override fun loadPendingPkceJson(): String? = cryptoVault.loadPendingPkceJson()
+            override fun clearPendingPkce() = cryptoVault.clearPendingPkce()
+        },
+    )
+
     private val _uiState = MutableStateFlow(AppUiState())
     val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
 
     init {
         hydrateVault()
+        restoreVerifiedSession()
         refreshHealthConnectStatus()
     }
 
@@ -53,6 +75,25 @@ class LifeFormViewModel(application: Application) : AndroidViewModel(application
                     val decoded = json.decodeFromString<VaultState>(raw)
                     _uiState.update { it.copy(vault = decoded) }
                 }
+        }
+    }
+
+    private fun restoreVerifiedSession() {
+        viewModelScope.launch(Dispatchers.IO) {
+            when (val res = oauthManager.restoreAndVerifySession()) {
+                is OAuthResult.Success -> _uiState.update {
+                    it.copy(
+                        isAuthenticated = true,
+                        authModeLabel = "Supabase Google OAuth (Verified)",
+                        userEmail = res.session.email,
+                        authError = null,
+                    )
+                }
+                is OAuthResult.Failure -> _uiState.update {
+                    it.copy(isAuthenticated = false, authError = res.reason)
+                }
+                null -> Unit
+            }
         }
     }
 
@@ -74,30 +115,38 @@ class LifeFormViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun buildSupabaseGoogleOAuthIntent(): Intent {
-        val oauthUrl = Uri.parse("https://fqbsbqvtfnvjlaaexibr.supabase.co/auth/v1/authorize")
-            .buildUpon()
-            .appendQueryParameter("provider", "google")
-            .appendQueryParameter("redirect_to", "lifeform://auth/callback")
-            .build()
-        return Intent(Intent.ACTION_VIEW, oauthUrl)
+        _uiState.update { it.copy(authError = null) }
+        val url = oauthManager.beginGoogleOAuth()
+        return Intent(Intent.ACTION_VIEW, Uri.parse(url))
     }
 
     fun handleOAuthCallbackUri(uri: Uri?) {
         if (uri == null) return
-        if (uri.scheme == "lifeform" && uri.host == "auth") {
-            val fragment = uri.fragment.orEmpty()
-            val hasToken = fragment.contains("access_token=") || uri.getQueryParameter("code") != null
-            if (hasToken) {
-                _uiState.update {
+        if (uri.scheme != "lifeform" || uri.host != "auth") return
+
+        _uiState.update { it.copy(authLoading = true, authError = null) }
+        val params = uri.queryParameterNames.associateWith { key -> uri.getQueryParameter(key) }
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                oauthManager.handleCallbackParams(uri.scheme, uri.host, uri.path, params)
+            }
+            when (res) {
+                is OAuthResult.Success -> _uiState.update {
                     it.copy(
                         isAuthenticated = true,
-                        authModeLabel = "Supabase Google OAuth",
-                        statusMessage = "Signed in via Supabase OAuth.",
+                        authLoading = false,
+                        authModeLabel = "Supabase Google OAuth (PKCE Verified)",
+                        userEmail = res.session.email,
+                        authError = null,
+                        statusMessage = "Verified OAuth session active.",
                     )
                 }
-            } else {
-                _uiState.update {
-                    it.copy(statusMessage = "OAuth callback received without token; check Supabase redirect URL settings.")
+                is OAuthResult.Failure -> _uiState.update {
+                    it.copy(
+                        isAuthenticated = false,
+                        authLoading = false,
+                        authError = res.reason,
+                    )
                 }
             }
         }
@@ -105,12 +154,17 @@ class LifeFormViewModel(application: Application) : AndroidViewModel(application
 
     fun enterLocalVaultMode() {
         _uiState.update {
-            it.copy(isAuthenticated = true, authModeLabel = "Local Keystore AES-GCM Vault")
+            it.copy(isAuthenticated = true, authError = null, authModeLabel = "Local Keystore AES-GCM Vault")
         }
     }
 
     fun signOut() {
-        _uiState.update { it.copy(isAuthenticated = false, authModeLabel = "") }
+        viewModelScope.launch(Dispatchers.IO) {
+            oauthManager.logout()
+            _uiState.update {
+                it.copy(isAuthenticated = false, authModeLabel = "", userEmail = null, authError = null)
+            }
+        }
     }
 
     fun updateProfile(profile: UserProfile) {

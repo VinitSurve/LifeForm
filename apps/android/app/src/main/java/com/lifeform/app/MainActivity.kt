@@ -32,7 +32,7 @@ class MainActivity : ComponentActivity() {
             LifeFormTheme {
                 val state by viewModel.uiState.collectAsState()
                 if (!state.isAuthenticated) {
-                    AuthScreen(viewModel = viewModel)
+                    AuthScreen(state = state, viewModel = viewModel)
                 } else {
                     MainScaffold(viewModel = viewModel)
                 }

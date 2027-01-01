@@ -21,6 +21,8 @@ class KeystoreCryptoVault(private val context: Context) {
         private const val KEY_ALIAS = "lifeform_local_vault_aes256_v1"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val VAULT_FILENAME = "lifeform_vault.enc"
+        private const val SESSION_FILENAME = "lifeform_auth_session.enc"
+        private const val PKCE_FILENAME = "lifeform_pending_pkce.enc"
         private const val GCM_IV_LEN = 12
         private const val GCM_TAG_BITS = 128
     }
@@ -43,13 +45,13 @@ class KeystoreCryptoVault(private val context: Context) {
         return keyGen.generateKey()
     }
 
-    fun saveEncrypted(plaintextJson: String) {
+    fun saveEncrypted(plaintextJson: String, filename: String = VAULT_FILENAME) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
         val iv = cipher.iv
         val ciphertext = cipher.doFinal(plaintextJson.toByteArray(Charsets.UTF_8))
 
-        val outFile = File(context.filesDir, VAULT_FILENAME)
+        val outFile = File(context.filesDir, filename)
         outFile.outputStream().use { stream ->
             stream.write(iv.size)
             stream.write(iv)
@@ -57,8 +59,8 @@ class KeystoreCryptoVault(private val context: Context) {
         }
     }
 
-    fun loadDecrypted(): String? {
-        val inFile = File(context.filesDir, VAULT_FILENAME)
+    fun loadDecrypted(filename: String = VAULT_FILENAME): String? {
+        val inFile = File(context.filesDir, filename)
         if (!inFile.exists()) return null
         val raw = inFile.readBytes()
         if (raw.size < 2) return null
@@ -74,7 +76,21 @@ class KeystoreCryptoVault(private val context: Context) {
         return String(plain, Charsets.UTF_8)
     }
 
+    fun deleteEncrypted(filename: String) {
+        File(context.filesDir, filename).delete()
+    }
+
+    fun saveSessionJson(raw: String) = saveEncrypted(raw, SESSION_FILENAME)
+    fun loadSessionJson(): String? = loadDecrypted(SESSION_FILENAME)
+    fun clearSession() = deleteEncrypted(SESSION_FILENAME)
+
+    fun savePendingPkceJson(raw: String) = saveEncrypted(raw, PKCE_FILENAME)
+    fun loadPendingPkceJson(): String? = loadDecrypted(PKCE_FILENAME)
+    fun clearPendingPkce() = deleteEncrypted(PKCE_FILENAME)
+
     fun wipeVault() {
         File(context.filesDir, VAULT_FILENAME).delete()
+        clearSession()
+        clearPendingPkce()
     }
 }

@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -20,6 +22,24 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
+
+        val envFile = rootProject.file("../../.env.local")
+        val envProps = Properties()
+        if (envFile.exists()) {
+            envFile.readLines().forEach { line ->
+                val trimmed = line.trim()
+                if (trimmed.isNotEmpty() && !trimmed.startsWith("#") && trimmed.contains("=")) {
+                    val idx = trimmed.indexOf("=")
+                    val k = trimmed.substring(0, idx).trim()
+                    val v = trimmed.substring(idx + 1).trim().removeSurrounding("\"")
+                    envProps[k] = v
+                }
+            }
+        }
+        val sbUrl = envProps.getProperty("VITE_SUPABASE_URL", "https://fqbsbqvtfnvjlaaexibr.supabase.co")
+        val sbAnon = envProps.getProperty("VITE_SUPABASE_PUBLISHABLE_KEY", "")
+        buildConfigField("String", "SUPABASE_URL", "\"$sbUrl\"")
+        buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"$sbAnon\"")
     }
 
     buildTypes {

@@ -32,7 +32,7 @@ import com.lifeform.app.ui.LifeFormViewModel
 import com.lifeform.app.ui.anatomy.FilamentAnatomyView
 
 @Composable
-fun AuthScreen(viewModel: LifeFormViewModel) {
+fun AuthScreen(state: AppUiState, viewModel: LifeFormViewModel) {
     val context = LocalContext.current
     Column(
         modifier = Modifier
@@ -57,12 +57,24 @@ fun AuthScreen(viewModel: LifeFormViewModel) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(Modifier.height(28.dp))
+        state.authError?.let { err ->
+            Spacer(Modifier.height(12.dp))
+            Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.small) {
+                Text(
+                    err,
+                    modifier = Modifier.padding(12.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            }
+        }
+        Spacer(Modifier.height(24.dp))
         Button(
+            enabled = !state.authLoading,
             onClick = { context.startActivity(viewModel.buildSupabaseGoogleOAuthIntent()) },
             modifier = Modifier.fillMaxWidth().height(50.dp),
         ) {
-            Text("Continue with Google (Supabase Auth)")
+            Text(if (state.authLoading) "Verifying PKCE OAuth…" else "Continue with Google (Supabase PKCE)")
         }
         Spacer(Modifier.height(12.dp))
         OutlinedButton(
