@@ -3,6 +3,33 @@ import Foundation
 import XCTest
 @testable import LifeFormCore
 
+private final class TestOAuthStore: OAuthSessionCipherStore, @unchecked Sendable {
+    var sessionData: Data?
+    var pendingData: Data?
+    func saveSession(_ data: Data) throws { sessionData = data }
+    func loadSession() throws -> Data? { sessionData }
+    func clearSession() { sessionData = nil }
+    func savePendingPkce(_ data: Data) throws { pendingData = data }
+    func loadPendingPkce() throws -> Data? { pendingData }
+    func clearPendingPkce() { pendingData = nil }
+}
+
+private final class MockOAuthTransport: AuthSessionTransport, @unchecked Sendable {
+    var calls: [String] = []
+    func postJSON(url: URL, headers: [String: String], body: Data) async throws -> (Int, Data) {
+        calls.append("POST \(url.absoluteString)")
+        if url.path.contains("/logout") { return (204, Data()) }
+        let json = #"{"access_token":"acc-ios-1","refresh_token":"ref-ios-2","expires_in":3600,"user":{"id":"ios-u1","email":"ios@example.test"}}"#
+        return (200, Data(json.utf8))
+    }
+
+    func get(url: URL, headers: [String: String]) async throws -> (Int, Data) {
+        calls.append("GET \(url.absoluteString)")
+        let json = #"{"id":"ios-u1","email":"ios@example.test"}"#
+        return (200, Data(json.utf8))
+    }
+}
+
 final class LifeFormCoreTests: XCTestCase {
     func testCryptoKitAesGcmSealAndOpenRoundTrip() throws {
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -24,7 +51,8 @@ final class LifeFormCoreTests: XCTestCase {
         XCTAssertEqual(decoded, original)
 
         vault.wipe()
-        XCTAssertNil(try vault.loadAndOpen(using: key))
+        let afterWipe = try vault.loadAndOpen(using: key)
+        XCTAssertNil(afterWipe)
     }
 
     func testBmiContextAndInsufficientDataGuard() {
@@ -43,5 +71,44 @@ final class LifeFormCoreTests: XCTestCase {
         let out = WhatIfEngine.simulateSugarIntake(dailyGrams: 60, days: 30, mode: "evidence_based")
         XCTAssertEqual(out.metrics["Cumulative (30 d)"], "1800.0 g")
         XCTAssertTrue(out.cannotPredict.contains("Cannot predict disease"))
+    }
+
+    func testPkceOAuthRejectsUnsolicitedCsrfReplayAndHandlesRefreshLogout() async throws {
+        var nowSec: TimeInterval = 1_000_000_000
+        let store = TestOAuthStore()
+        let transport = MockOAuthTransport()
+        let oauth = SupabaseOAuthClient(
+            supabaseURL: "https://example.supabase.co",
+            publishableKey: "pk_test",
+            store: store,
+            transport: transport,
+            nowEpochSec: { nowSec }
+        )
+
+        let unsolicited = await oauth.handleCallback(url: URL(string: "lifeform://auth/callback?code=c0&state=s0")!)
+        if case .success = unsolicited { XCTFail("Unsolicited callback must fail") }
+
+        _ = try oauth.beginGoogleOAuth()
+        let badState = await oauth.handleCallback(url: URL(string: "lifeform://auth/callback?code=c1&state=bad")!)
+        if case .success = badState { XCTFail("Mismatched CSRF state must fail") }
+
+        let authURL = try oauth.beginGoogleOAuth()
+        let state = URLComponents(url: authURL, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "state" })?.value ?? ""
+        let ok = await oauth.handleCallback(url: URL(string: "lifeform://auth/callback?code=c2&state=\(state)")!)
+        guard case .success(let sess) = ok else { return XCTFail("Valid PKCE callback failed") }
+        XCTAssertEqual(sess.email, "ios@example.test")
+
+        let authURL2 = try oauth.beginGoogleOAuth()
+        let state2 = URLComponents(url: authURL2, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "state" })?.value ?? ""
+        let replay = await oauth.handleCallback(url: URL(string: "lifeform://auth/callback?code=c2&state=\(state2)")!)
+        if case .success = replay { XCTFail("Replayed code must fail") }
+
+        nowSec += 4000
+        let refreshed = await oauth.restoreAndVerifySession()
+        guard case .success = refreshed else { return XCTFail("Session refresh failed") }
+        XCTAssertTrue(transport.calls.contains(where: { $0.contains("grant_type=refresh_token") }))
+
+        await oauth.logout()
+        XCTAssertNil(store.sessionData)
     }
 }
