@@ -259,3 +259,19 @@ def test_ocr_rejects_over_25_megapixel_image():
         ocr.extract_medical_document("oversized_scan.png", buf.getvalue())
     assert exc.value.status_code == 400
     assert exc.value.error_code == "VALIDATION_ERROR"
+
+
+def test_rate_limiter_thread_safety_under_concurrent_requests():
+    from concurrent.futures import ThreadPoolExecutor
+    from app.core.rate_limit import SlidingWindowRateLimiter
+
+    limiter = SlidingWindowRateLimiter(window_seconds=60, max_Tracked_keys=64)
+
+    def _hit(_idx: int) -> bool:
+        allowed, _ = limiter.check_and_record("sensitive:concurrent-ip", limit=5, now=200.0)
+        return allowed
+
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        outcomes = list(pool.map(_hit, range(16)))
+    assert outcomes.count(True) == 5
+    assert outcomes.count(False) == 11
