@@ -7,6 +7,9 @@ from uuid import uuid4
 from PIL import Image
 from pypdf import PdfReader
 
+# Guard against decompression-bomb image DoS attacks (caps image decoding to 25 MP)
+Image.MAX_IMAGE_PIXELS = 25_000_000
+
 try:
     import pytesseract
 except ImportError:

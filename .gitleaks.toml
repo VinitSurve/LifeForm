@@ -1,0 +1,18 @@
+title = "LIFEFORM Gitleaks Policy"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Synthetic dummy OAuth PKCE unit-test JSON fixtures containing non-secret example tokens"
+paths = [
+  '''^apps/android/app/src/test/java/com/lifeform/app/CognitoOAuthTest\.kt$''',
+  '''^apps/ios/LifeForm/Verify/LifeFormCoreVerify\.swift$''',
+  '''^apps/ios/LifeFormTests/LifeFormCoreTests\.swift$''',
+]
+regexes = [
+  '''eyJhbGciOiJSUzI1NiJ9\.eyJzdWIiOiJ(jb2ctdS0x|aW9zLXUx)''',
+]
+commits = [
+  "2c9694e4adde18436bbe2d04cb4133b883bd19e8",
+]

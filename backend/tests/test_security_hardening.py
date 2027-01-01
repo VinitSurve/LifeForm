@@ -1,0 +1,130 @@
+"""Security regression tests: JWT/auth, upload hardening, headers, CORS, and AWS IAM least privilege."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import time
+from types import SimpleNamespace
+
+from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi.testclient import TestClient
+import jwt
+import pytest
+
+from app.core import auth as auth_module
+from app.core.config import Settings
+from app.core.errors import LifeFormError
+from app.main import create_app
+
+
+def test_security_headers_and_sensitive_route_no_store(anon_client):
+    res_health = anon_client.get("/api/v1/health")
+    assert res_health.status_code == 200
+    assert res_health.headers["x-content-type-options"] == "nosniff"
+    assert res_health.headers["x-frame-options"] == "DENY"
+    assert res_health.headers["referrer-policy"] == "no-referrer"
+    assert "cache-control" not in res_health.headers
+
+    res_acct = anon_client.get("/api/v1/account/profile")
+    assert res_acct.status_code == 401
+    assert "no-store" in res_acct.headers["cache-control"]
+    assert res_acct.headers["pragma"] == "no-cache"
+
+
+def test_cors_allows_configured_origin_and_blocks_untrusted():
+    app = create_app()
+    client = TestClient(app)
+    ok_preflight = client.options(
+        "/api/v1/account/profile",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+    assert ok_preflight.headers.get("access-control-allow-origin") == "http://localhost:5173"
+
+    blocked_preflight = client.options(
+        "/api/v1/account/profile",
+        headers={
+            "Origin": "https://evil-attacker.example",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+    assert "access-control-allow-origin" not in blocked_preflight.headers
+
+
+def test_jwt_expired_signature_rejected(monkeypatch):
+    priv = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    monkeypatch.setattr(
+        auth_module,
+        "_jwks_client",
+        lambda _url: SimpleNamespace(get_signing_key_from_jwt=lambda _t: SimpleNamespace(key=priv.public_key())),
+    )
+    settings = Settings(
+        cognito_region="ap-south-1",
+        cognito_user_pool_id="ap-south-1_TestPool1",
+        cognito_app_client_id="client-1",
+    )
+    past = int(time.time()) - 3600
+    expired_tok = jwt.encode(
+        {
+            "sub": "11111111-1111-1111-1111-111111111111",
+            "token_use": "access",
+            "client_id": "client-1",
+            "scope": "openid",
+            "iss": settings.resolved_cognito_issuer,
+            "iat": past - 300,
+            "exp": past,
+        },
+        priv,
+        algorithm="RS256",
+    )
+    with pytest.raises(LifeFormError) as exc:
+        auth_module.verify_cognito_jwt(expired_tok, settings)
+    assert exc.value.status_code == 401
+    assert "expired" in exc.value.message.lower()
+
+
+def test_ocr_upload_sanitizes_path_traversal_and_enforces_size_cap(auth_client, monkeypatch):
+    res = auth_client.post(
+        "/api/v1/records/extract-ocr",
+        files={"file": ("../../etc/passwd.png", b"not-an-image", "image/png")},
+    )
+    assert res.status_code == 400
+
+    # Simulate oversized upload (> MAX_UPLOAD_BYTES) without allocating 16 MB
+    from app.api.v1 import ocr as ocr_api
+
+    monkeypatch.setattr(ocr_api, "MAX_UPLOAD_BYTES", 32)
+    big_res = auth_client.post(
+        "/api/v1/records/extract-ocr",
+        files={"file": ("lab.png", b"x" * 64, "image/png")},
+    )
+    assert big_res.status_code == 400
+    assert "maximum" in big_res.json()["message"].lower()
+
+
+def test_aws_iam_policy_templates_enforce_least_privilege():
+    repo_root = Path(__file__).resolve().parents[2]
+    iam_dir = repo_root / "infra" / "aws" / "iam"
+    policy_files = sorted(iam_dir.glob("*.json"))
+    assert len(policy_files) >= 5
+
+    for pfile in policy_files:
+        doc = json.loads(pfile.read_text(encoding="utf-8"))
+        for stmt in doc.get("Statement", []):
+            actions = stmt.get("Action", [])
+            if isinstance(actions, str):
+                actions = [actions]
+            assert "*" not in actions, f"Wildcard Action forbidden in {pfile.name}"
+            if stmt.get("Effect") == "Allow":
+                resources = stmt.get("Resource", [])
+                if isinstance(resources, str):
+                    resources = [resources]
+                assert "*" not in resources, f"Wildcard Resource in Allow forbidden in {pfile.name}"
+
+    trust = json.loads((iam_dir / "github-oidc-trust-policy.json").read_text(encoding="utf-8"))
+    cond = trust["Statement"][0]["Condition"]
+    assert cond["StringEquals"]["token.actions.githubusercontent.com:aud"] == "sts.amazonaws.com"
+    assert "VinitSurve/LifeForm" in str(cond["StringLike"]["token.actions.githubusercontent.com:sub"])

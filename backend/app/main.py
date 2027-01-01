@@ -44,10 +44,18 @@ def create_app() -> FastAPI:
     )
 
     @app.middleware("http")
-    async def attach_request_id(request: Request, call_next):
+    async def attach_security_and_request_headers(request: Request, call_next):
         request.state.request_id = request.headers.get("X-Request-Id") or str(uuid4())
         response = await call_next(request)
         response.headers["X-Request-Id"] = request.state.request_id
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        path = request.url.path
+        if "/account/" in path or "/cloud/backup/" in path or "/cloud/backups" in path or "/records/" in path:
+            response.headers["Cache-Control"] = "no-store, max-age=0"
+            response.headers["Pragma"] = "no-cache"
         return response
 
     app.add_exception_handler(LifeFormError, lifeform_error_handler)
