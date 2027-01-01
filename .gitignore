@@ -1,0 +1,54 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build output
+dist/
+dist-ssr/
+build/
+*.tsbuildinfo
+
+# Environment secrets & Google credentials
+.env
+.env.*
+!.env.example
+client_secret_*.json
+*credentials*.json
+*.pem
+*.key
+*.jks
+*.keystore
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Android / Gradle
+apps/android/.gradle/
+apps/android/build/
+apps/android/app/build/
+apps/android/local.properties
+*.apk
+*.aab
+
+# iOS / SwiftPM / Xcode
+apps/ios/.build/
+apps/ios/DerivedData/
+apps/ios/.swiftpm/
+*.xcuserstate
+xcuserdata/
+
+# Local anatomy raw download staging & large binaries
+assets/anatomy/staging/
+
+# OS and editor
+.DS_Store
+.idea/
+.vscode/
+*.log

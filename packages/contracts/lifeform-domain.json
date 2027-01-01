@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "1.0.0",
+  "apiVersion": "v1",
+  "errorConvention": {
+    "fields": ["error_code", "message", "details", "request_id"],
+    "httpStatusMapping": {
+      "400": "VALIDATION_ERROR",
+      "401": "UNAUTHORIZED",
+      "403": "FORBIDDEN",
+      "404": "NOT_FOUND",
+      "422": "UNPROCESSABLE_ENTITY",
+      "500": "INTERNAL_ERROR"
+    }
+  },
+  "enums": {
+    "measurementUnitSystem": ["metric", "imperial"],
+    "biologicalSexContext": ["unspecified", "female", "male", "intersex"],
+    "recordCategory": ["lab_report", "prescription", "imaging_report", "clinical_note", "vital_log", "other"],
+    "verificationStatus": ["unverified_ocr", "user_verified", "manual_entry", "device_imported"],
+    "simulationMode": ["evidence_based", "exploratory"],
+    "provenanceType": ["user_provided", "extracted_unverified", "reference_guideline", "deterministic_calculation", "model_explanation"],
+    "bodySystem": [
+      "skeletal",
+      "muscular",
+      "cardiovascular",
+      "nervous",
+      "respiratory",
+      "digestive",
+      "urinary",
+      "reproductive"
+    ]
+  },
+  "validationRules": {
+    "heightCm": { "min": 40, "max": 260 },
+    "weightKg": { "min": 2, "max": 450 },
+    "systolicMmHg": { "min": 50, "max": 280 },
+    "diastolicMmHg": { "min": 30, "max": 180 },
+    "heartRateBpm": { "min": 25, "max": 250 },
+    "glucoseMgDl": { "min": 20, "max": 900 }
+  }
+}

@@ -1,0 +1,75 @@
+name: LIFEFORM CI
+
+on:
+  push:
+    branches: [main, develop, "feat/**", "fix/**"]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  backend:
+    name: Backend (Python + FastAPI + Pytest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Tesseract OCR & Python deps
+        run: |
+          sudo apt-get update && sudo apt-get install -y tesseract-ocr
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run Pytest
+        run: pytest -v
+
+  web:
+    name: Web (React 19 + TypeScript + Vite + Vitest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile || pnpm install
+      - name: Typecheck
+        run: pnpm --filter @lifeform/web typecheck
+      - name: Lint
+        run: pnpm --filter @lifeform/web lint
+      - name: Unit & Integration Tests
+        run: pnpm --filter @lifeform/web test
+      - name: Production Build
+        run: pnpm --filter @lifeform/web build
+
+  android:
+    name: Android (Kotlin + Jetpack Compose)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run Android Unit Tests & Debug Build
+        run: ./gradlew testDebugUnitTest assembleDebug
+
+  ios:
+    name: iOS Swift Package (macOS SwiftPM)
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: apps/ios
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Swift Tests
+        run: swift test

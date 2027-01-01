@@ -1,0 +1,57 @@
+{
+  "name": "LIFEFORM Design System",
+  "version": "1.0.0",
+  "inspiration": "Apple Human Interface Guidelines adapted for personal health clarity",
+  "colors": {
+    "light": {
+      "bgPrimary": "#F5F7FA",
+      "bgElevated": "#FFFFFF",
+      "bgGlass": "rgba(255, 255, 255, 0.82)",
+      "textPrimary": "#0F172A",
+      "textSecondary": "#475569",
+      "textTertiary": "#64748B",
+      "accentPrimary": "#0070C0",
+      "accentNavy": "#1F497D",
+      "accentTeal": "#0F766E",
+      "semanticSuccess": "#15803D",
+      "semanticWarning": "#B45309",
+      "semanticCritical": "#B91C1C",
+      "borderSubtle": "#E2E8F0"
+    },
+    "dark": {
+      "bgPrimary": "#0B1120",
+      "bgElevated": "#111827",
+      "bgGlass": "rgba(17, 24, 39, 0.82)",
+      "textPrimary": "#F8FAFC",
+      "textSecondary": "#94A3B8",
+      "textTertiary": "#64748B",
+      "accentPrimary": "#38BDF8",
+      "accentNavy": "#60A5FA",
+      "accentTeal": "#2DD4BF",
+      "semanticSuccess": "#4ADE80",
+      "semanticWarning": "#FBBF24",
+      "semanticCritical": "#F87171",
+      "borderSubtle": "#1E293B"
+    }
+  },
+  "radii": {
+    "sm": 8,
+    "md": 14,
+    "lg": 20,
+    "xl": 28,
+    "pill": 9999
+  },
+  "spacing": {
+    "xs": 4,
+    "sm": 8,
+    "md": 16,
+    "lg": 24,
+    "xl": 32,
+    "xxl": 48
+  },
+  "typography": {
+    "webFontStack": "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Inter', system-ui, sans-serif",
+    "androidFont": "System Sans (Roboto / Noto Sans)",
+    "iosFont": "SF Pro (System Font with Dynamic Type)"
+  }
+}

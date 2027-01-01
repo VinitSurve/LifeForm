@@ -1,0 +1,14 @@
+{
+  "name": "lifeform-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "description": "LIFEFORM — Your Body. Your Data. Your Digital Future.",
+  "packageManager": "pnpm@12.9.1",
+  "scripts": {
+    "web:dev": "pnpm --filter @lifeform/web dev",
+    "web:build": "pnpm --filter @lifeform/web build",
+    "web:lint": "pnpm --filter @lifeform/web lint",
+    "web:test": "pnpm --filter @lifeform/web test",
+    "web:typecheck": "pnpm --filter @lifeform/web typecheck"
+  }
+}
