@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+:root {
+  --lf-bg: #f5f7fa;
+  --lf-surface: #ffffff;
+  --lf-glass: rgba(255, 255, 255, 0.84);
+  --lf-text: #0f172a;
+  --lf-text-muted: #475569;
+  --lf-border: #e2e8f0;
+  --lf-accent: #0070c0;
+  --lf-navy: #1f497d;
+  --lf-teal: #0f766e;
+  --lf-success: #15803d;
+  --lf-warning: #b45309;
+  --lf-critical: #b91c1c;
+}
+
+.dark {
+  --lf-bg: #0b1120;
+  --lf-surface: #111827;
+  --lf-glass: rgba(17, 24, 39, 0.84);
+  --lf-text: #f8fafc;
+  --lf-text-muted: #94a3b8;
+  --lf-border: #1e293b;
+  --lf-accent: #38bdf8;
+  --lf-navy: #60a5fa;
+  --lf-teal: #2dd4bf;
+  --lf-success: #4ade80;
+  --lf-warning: #fbbf24;
+  --lf-critical: #f87171;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background-color: var(--lf-bg);
+  color: var(--lf-text);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.lf-card {
+  background-color: var(--lf-surface);
+  border: 1px solid var(--lf-border);
+  border-radius: 20px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.03);
+}
+
+.lf-glass {
+  background-color: var(--lf-glass);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--lf-border);
+}

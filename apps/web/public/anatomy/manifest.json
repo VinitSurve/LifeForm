@@ -1,0 +1,1227 @@
+{
+  "schemaVersion": "1.0.0",
+  "generatedAt": "2027-01-01T09:01:13.397754+00:00",
+  "modelNotice": "Generic anatomical atlas derived from BodyParts3D (CC BY 4.0). Does not reconstruct patient-specific internal anatomy.",
+  "sexModelCoverageNote": "BodyParts3D 4.0 reference dataset is primarily an adult male reference body (female-specific reproductive meshes are not included in this archive and are not fabricated).",
+  "assets": [
+    {
+      "asset_id": "bp3d-cardiovascular-v1",
+      "body_system": "cardiovascular",
+      "anatomy_structure": "Cardiovascular System (2 structures)",
+      "description": "Heart and major arterial conduits circulating oxygenated blood and nutrients.",
+      "source": "Official BodyParts3D (DBCLS)",
+      "source_url": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
+      "original_filename": "partof_BP3D_4.0_obj_99.zip",
+      "original_zip_sha256": "1fba9424c85fafa28ccebf939fd4a6b36cce216f51ae5936f790b0419cccee11",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "attribution": "BodyParts3D, \u00a9 The Database Center for Life Science licensed under CC Attribution 4.0 International",
+      "redistribution_rights": "Permitted with attribution under CC BY 4.0",
+      "commercial_use": "Permitted with attribution under CC BY 4.0",
+      "modifications": "Selected system subsets combined from OBJ to glTF 2.0 binary (.glb), converted from mm (Z-up) to meters (Y-up), and assigned system reference colors.",
+      "sha256": "71e72943dddd02bc694c3c9621dc3a3f4f1299aa04c946dfdfc6ed00156b639e",
+      "size_kb": 631.5,
+      "local_path": "assets/anatomy/glb/cardiovascular.glb",
+      "web_public_path": "/anatomy/cardiovascular.glb",
+      "organs": [
+        {
+          "fma_id": "FMA7088",
+          "node_name": "FMA7088__Heart",
+          "name": "Heart",
+          "description": "Pumps oxygenated blood via systemic circulation and deoxygenated blood to the lungs.",
+          "mesh_ids": [
+            "FJ2417",
+            "FJ2418",
+            "FJ2419",
+            "FJ2420",
+            "FJ2421",
+            "FJ2422",
+            "FJ2423",
+            "FJ2424",
+            "FJ2425",
+            "FJ2426",
+            "FJ2427",
+            "FJ2429"
+          ],
+          "mesh_count": 83,
+          "vertex_count": 11063,
+          "face_count": 21998,
+          "center_m": [
+            0.0132,
+            0.3078,
+            -0.0094
+          ],
+          "bounds_m": [
+            [
+              -0.0363,
+              0.2549,
+              -0.0595
+            ],
+            [
+              0.0793,
+              0.3595,
+              0.0465
+            ]
+          ]
+        },
+        {
+          "fma_id": "FMA3734",
+          "node_name": "FMA3734__Aorta",
+          "name": "Aorta",
+          "description": "Primary systemic artery distributing oxygenated blood from the left ventricle.",
+          "mesh_ids": [
+            "FJ1931",
+            "FJ1932",
+            "FJ3411",
+            "FJ3413",
+            "FJ3427"
+          ],
+          "mesh_count": 5,
+          "vertex_count": 5104,
+          "face_count": 10188,
+          "center_m": [
+            0.0129,
+            0.2461,
+            -0.035
+          ],
+          "bounds_m": [
+            [
+              -0.0068,
+              0.0268,
+              -0.0849
+            ],
+            [
+              0.0348,
+              0.3971,
+              0.0074
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "asset_id": "bp3d-respiratory-v1",
+      "body_system": "respiratory",
+      "anatomy_structure": "Respiratory System (3 structures)",
+      "description": "Airways and lungs responsible for oxygen intake and carbon dioxide exchange.",
+      "source": "Official BodyParts3D (DBCLS)",
+      "source_url": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
+      "original_filename": "partof_BP3D_4.0_obj_99.zip",
+      "original_zip_sha256": "1fba9424c85fafa28ccebf939fd4a6b36cce216f51ae5936f790b0419cccee11",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "attribution": "BodyParts3D, \u00a9 The Database Center for Life Science licensed under CC Attribution 4.0 International",
+      "redistribution_rights": "Permitted with attribution under CC BY 4.0",
+      "commercial_use": "Permitted with attribution under CC BY 4.0",
+      "modifications": "Selected system subsets combined from OBJ to glTF 2.0 binary (.glb), converted from mm (Z-up) to meters (Y-up), and assigned system reference colors.",
+      "sha256": "fc6b3319b3b3853a63eab99a9477b97a525125cf851e4edb9cb5edcfd69995ca",
+      "size_kb": 968.3,
+      "local_path": "assets/anatomy/glb/respiratory.glb",
+      "web_public_path": "/anatomy/respiratory.glb",
+      "organs": [
+        {
+          "fma_id": "FMA7309",
+          "node_name": "FMA7309__Right_Lung",
+          "name": "Right Lung",
+          "description": "Three-lobed pulmonary organ performing gas exchange.",
+          "mesh_ids": [
+            "FJ2041",
+            "FJ2044",
+            "FJ2449",
+            "FJ2451",
+            "FJ2452",
+            "FJ2453",
+            "FJ2454",
+            "FJ2455",
+            "FJ2456",
+            "FJ2457",
+            "FJ2458",
+            "FJ2459"
+          ],
+          "mesh_count": 156,
+          "vertex_count": 11312,
+          "face_count": 22000,
+          "center_m": [
+            -0.0541,
+            0.3149,
+            -0.0456
+          ],
+          "bounds_m": [
+            [
+              -0.1165,
+              0.0948,
+              -0.1091
+            ],
+            [
+              0.0048,
+              0.428,
+              0.0438
+            ]
+          ]
+        },
+        {
+          "fma_id": "FMA7310",
+          "node_name": "FMA7310__Left_Lung",
+          "name": "Left Lung",
+          "description": "Two-lobed pulmonary organ accommodating the cardiac notch.",
+          "mesh_ids": [
+            "FJ2441",
+            "FJ2442",
+            "FJ2443",
+            "FJ2444",
+            "FJ2445",
+            "FJ2446",
+            "FJ2447",
+            "FJ2448",
+            "FJ2460",
+            "FJ2461",
+            "FJ2462",
+            "FJ2463"
+          ],
+          "mesh_count": 124,
+          "vertex_count": 11250,
+          "face_count": 22000,
+          "center_m": [
+            0.075,
+            0.312,
+            -0.046
+          ],
+          "bounds_m": [
+            [
+              0.0197,
+              0.2031,
+              -0.1099
+            ],
+            [
+              0.1255,
+              0.436,
+              0.0479
+            ]
+          ]
+        },
+        {
+          "fma_id": "FMA7394",
+          "node_name": "FMA7394__Trachea",
+          "name": "Trachea",
+          "description": "Cartilaginous airway connecting the larynx to the bronchi.",
+          "mesh_ids": [
+            "FJ2541"
+          ],
+          "mesh_count": 1,
+          "vertex_count": 2500,
+          "face_count": 4996,
+          "center_m": [
+            -0.0006,
+            0.4211,
+            -0.0365
+          ],
+          "bounds_m": [
+            [
+              -0.0131,
+              0.3651,
+              -0.0526
+            ],
+            [
+              0.0128,
+              0.4754,
+              -0.0199
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "asset_id": "bp3d-nervous-v1",
+      "body_system": "nervous",
+      "anatomy_structure": "Nervous System (2 structures)",
+      "description": "Central nervous system coordinating cognition, sensation, and motor control.",
+      "source": "Official BodyParts3D (DBCLS)",
+      "source_url": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
+      "original_filename": "partof_BP3D_4.0_obj_99.zip",
+      "original_zip_sha256": "1fba9424c85fafa28ccebf939fd4a6b36cce216f51ae5936f790b0419cccee11",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "attribution": "BodyParts3D, \u00a9 The Database Center for Life Science licensed under CC Attribution 4.0 International",
+      "redistribution_rights": "Permitted with attribution under CC BY 4.0",
+      "commercial_use": "Permitted with attribution under CC BY 4.0",
+      "modifications": "Selected system subsets combined from OBJ to glTF 2.0 binary (.glb), converted from mm (Z-up) to meters (Y-up), and assigned system reference colors.",
+      "sha256": "a5207d8c56546a261d5f7fcc54e8a897f725e41f20cdba62aa560e899b13d53e",
+      "size_kb": 772.9,
+      "local_path": "assets/anatomy/glb/nervous.glb",
+      "web_public_path": "/anatomy/nervous.glb",
+      "organs": [
+        {
+          "fma_id": "FMA50801",
+          "node_name": "FMA50801__Brain",
+          "name": "Brain",
+          "description": "Central processing organ for cognition, homeostasis, and sensory-motor integration.",
+          "mesh_ids": [
+            "FJ1730",
+            "FJ1731",
+            "FJ1732",
+            "FJ1733",
+            "FJ1738",
+            "FJ1739",
+            "FJ1740",
+            "FJ1743",
+            "FJ1744",
+            "FJ1745",
+            "FJ1746",
+            "FJ1747"
+          ],
+          "mesh_count": 59,
+          "vertex_count": 19438,
+          "face_count": 38670,
+          "center_m": [
+            -0.0007,
+            0.6475,
+            -0.0588
+          ],
+          "bounds_m": [
+            [
+              -0.0706,
+              0.5443,
+              -0.1397
+            ],
+            [
+              0.0699,
+              0.7103,
+              0.0397
+            ]
+          ]
+        },
+        {
+          "fma_id": "FMA7647",
+          "node_name": "FMA7647__Spinal_Cord",
+          "name": "Spinal Cord",
+          "description": "Neural pathway transmitting signals between the brain and peripheral body.",
+          "mesh_ids": [
+            "FJ1737"
+          ],
+          "mesh_count": 1,
+          "vertex_count": 366,
+          "face_count": 728,
+          "center_m": [
+            -0.0006,
+            0.5594,
+            -0.0719
+          ],
+          "bounds_m": [
+            [
+              -0.0018,
+              0.5386,
+              -0.0781
+            ],
+            [
+              0.0005,
+              0.5742,
+              -0.065
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "asset_id": "bp3d-digestive-v1",
+      "body_system": "digestive",
+      "anatomy_structure": "Digestive System (8 structures)",
+      "description": "Organs responsible for nutrient digestion, absorption, and metabolic processing.",
+      "source": "Official BodyParts3D (DBCLS)",
+      "source_url": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
+      "original_filename": "partof_BP3D_4.0_obj_99.zip",
+      "original_zip_sha256": "1fba9424c85fafa28ccebf939fd4a6b36cce216f51ae5936f790b0419cccee11",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "attribution": "BodyParts3D, \u00a9 The Database Center for Life Science licensed under CC Attribution 4.0 International",
+      "redistribution_rights": "Permitted with attribution under CC BY 4.0",
+      "commercial_use": "Permitted with attribution under CC BY 4.0",
+      "modifications": "Selected system subsets combined from OBJ to glTF 2.0 binary (.glb), converted from mm (Z-up) to meters (Y-up), and assigned system reference colors.",
+      "sha256": "bf2ab824a30a4c3231fb3ffccb31abadb4cc076d8e73ffda3f95e2aeea36f375",
+      "size_kb": 1388.5,
+      "local_path": "assets/anatomy/glb/digestive.glb",
+      "web_public_path": "/anatomy/digestive.glb",
+      "organs": [
+        {
+          "fma_id": "FMA7197",
+          "node_name": "FMA7197__Liver",
+          "name": "Liver",
+          "description": "Metabolic hub regulating glycogen storage, bile production, and detoxification.",
+          "mesh_ids": [
+            "FJ1883",
+            "FJ1893",
+            "FJ1913",
+            "FJ1914",
+            "FJ1916",
+            "FJ2386",
+            "FJ2404",
+            "FJ2405",
+            "FJ2409",
+            "FJ2415",
+            "FJ2416",
+            "FJ2816"
+          ],
+          "mesh_count": 60,
+          "vertex_count": 11673,
+          "face_count": 22994,
+          "center_m": [
+            -0.0413,
+            0.1977,
+            0.002
+          ],
+          "bounds_m": [
+            [
+              -0.1151,
+              0.1079,
+              -0.0867
+            ],
+            [
+              0.0944,
+              0.2631,
+              0.0724
+            ]
+          ]
+        },
+        {
+          "fma_id": "FMA7148",
+          "node_name": "FMA7148__Stomach",
+          "name": "Stomach",
+          "description": "Acidic enzymatic chamber initiating protein and food breakdown.",
+          "mesh_ids": [
+            "FJ2564"
+          ],
+          "mesh_count": 1,
+          "vertex_count": 907,
+          "face_count": 1810,
+          "center_m": [
+            0.0492,
+            0.177,
+            0.0126
+          ],
+          "bounds_m": [
+            [
+              -0.029,
+              0.1199,
+              -0.0485
+            ],
+            [
+              0.1055,
+              0.2369,
+              0.0644
+            ]
+          ]
+        },
+        {
+          "fma_id": "FMA7131",
+          "node_name": "FMA7131__Esophagus",
+          "name": "Esophagus",
+          "description": "Muscular conduit transporting swallowed food to the stomach.",
+          "mesh_ids": [
+            "FJ2563"
+          ],
+          "mesh_count": 1,
+          "vertex_count": 291,
+          "face_count": 578,
+          "center_m": [
+            0.0026,
+            0.3299,
+            -0.0448
+          ],
+          "bounds_m": [
+            [
+              -0.0088,
+              0.196,
+              -0.0636
+            ],
+            [
+              0.0236,
+              0.4704,
+              -0.0057
+            ]
+          ]
+        },
+        {
+          "fma_id": "FMA7198",
+          "node_name": "FMA7198__Pancreas",
+          "name": "Pancreas",
+          "description": "Dual exocrine/endocrine gland secreting digestive enzymes and insulin.",
+          "mesh_ids": [
+            "FJ1895",
+            "FJ1896",
+            "FJ2629",
+            "FJ2630"
+          ],
+          "mesh_count": 4,
+          "vertex_count": 8155,
+          "face_count": 16962,
+          "center_m": [
+            -0.0007,
+            0.1251,
+            -0.0051
+          ],
+          "bounds_m": [
+            [
+              -0.0567,
+              0.0844,
+              -0.0346
+            ],
+            [
+              0.0727,
+              0.1581,
+              0.0164
+            ]
+          ]
+        },
+        {
+          "fma_id": "FMA7200",
+          "node_name": "FMA7200__Small_Intestine",
+          "name": "Small Intestine",
+          "description": "Primary site for enzymatic digestion and nutrient absorption.",
+          "mesh_ids": [
+            "FJ2573",
+            "FJ2574",
+            "FJ2575",
+            "FJ2576",
+            "FJ2577",
+            "FJ2578",
+            "FJ2579",
+            "FJ2580",
+            "FJ2581",
+            "FJ2582",
+            "FJ2583",
+            "FJ2584"
+          ],
+          "mesh_count": 56,
+          "vertex_count": 8141,
+          "face_count": 16058,
+          "center_m": [
+            0.004,
+            0.0046,
+            0.0208
+          ],
+          "bounds_m": [
+            [
+              -0.0871,
+              -0.1147,
+              -0.0261
+            ],
+            [
+              0.1066,
+              0.1571,
+              0.0534
+            ]
+          ]
+        },
+        {
+          "fma_id": "FMA14545",
+          "node_name": "FMA14545__Ascending_Colon",
+          "name": "Ascending Colon",
+          "description": "Initial segment of the large intestine absorbing water and electrolytes.",
+          "mesh_ids": [
+            "FJ2566"
+          ],
+          "mesh_count": 1,
+          "vertex_count": 1657,
+          "face_count": 3310,
+          "center_m": [
+            -0.0928,
+            0.0364,
+            -0.0151
+          ],
+          "bounds_m": [
+            [
+              -0.1268,
+              -0.0516,
+              -0.0393
+            ],
+            [
+              -0.0639,
+              0.134,
+              0.0156
+            ]
+          ]
+        },
+        {
+          "fma_id": "FMA14546",
+          "node_name": "FMA14546__Transverse_Colon",
+          "name": "Transverse Colon",
+          "description": "Horizontal segment of the large intestine.",
+          "mesh_ids": [
+            "FJ2572"
+          ],
+          "mesh_count": 1,
+          "vertex_count": 1738,
+          "face_count": 3472,
+          "center_m": [
+            0.0067,
+            0.1056,
+            0.0282
+          ],
+          "bounds_m": [
+            [
+              -0.0888,
+              0.0734,
+              -0.0232
+            ],
+            [
+              0.0966,
+              0.1447,
+              0.0669
+            ]
+          ]
+        },
+        {
+          "fma_id": "FMA14547",
+          "node_name": "FMA14547__Descending_Colon",
+          "name": "Descending Colon",
+          "description": "Left-sided colon segment moving digestive residue distally.",
+          "mesh_ids": [
+            "FJ2567"
+          ],
+          "mesh_count": 1,
+          "vertex_count": 2796,
+          "face_count": 5588,
+          "center_m": [
+            0.0672,
+            -0.0024,
+            -0.025
+          ],
+          "bounds_m": [
+            [
+              -0.0179,
+              -0.0977,
+              -0.0797
+            ],
+            [
+              0.1175,
+              0.1413,
+              0.0118
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "asset_id": "bp3d-urinary-v1",
+      "body_system": "urinary",
+      "anatomy_structure": "Urinary System (5 structures)",
+      "description": "Renal filtration and urinary transport structures maintaining fluid and electrolyte balance.",
+      "source": "Official BodyParts3D (DBCLS)",
+      "source_url": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
+      "original_filename": "partof_BP3D_4.0_obj_99.zip",
+      "original_zip_sha256": "1fba9424c85fafa28ccebf939fd4a6b36cce216f51ae5936f790b0419cccee11",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "attribution": "BodyParts3D, \u00a9 The Database Center for Life Science licensed under CC Attribution 4.0 International",
+      "redistribution_rights": "Permitted with attribution under CC BY 4.0",
+      "commercial_use": "Permitted with attribution under CC BY 4.0",
+      "modifications": "Selected system subsets combined from OBJ to glTF 2.0 binary (.glb), converted from mm (Z-up) to meters (Y-up), and assigned system reference colors.",
+      "sha256": "d9dbc8c336658dc97533e19ef0a8eaef9405a4eb35179e8a101854cfbefb7af9",
+      "size_kb": 190.0,
+      "local_path": "assets/anatomy/glb/urinary.glb",
+      "web_public_path": "/anatomy/urinary.glb",
+      "organs": [
+        {
+          "fma_id": "FMA7204",
+          "node_name": "FMA7204__Right_Kidney",
+          "name": "Right Kidney",
+          "description": "Retroperitoneal organ filtering blood plasma and regulating fluid balance.",
+          "mesh_ids": [
+            "FJ3147"
+          ],
+          "mesh_count": 1,
+          "vertex_count": 1157,
+          "face_count": 2310,
+          "center_m": [
+            -0.0581,
+            0.0985,
+            -0.0414
+          ],
+          "bounds_m": [
+            [
+              -0.0876,
+              0.0468,
+              -0.0653
+            ],
+            [
+              -0.0304,
+              0.1512,
+              -0.0181
+            ]
+          ]
+        },
+        {
+          "fma_id": "FMA7205",
+          "node_name": "FMA7205__Left_Kidney",
+          "name": "Left Kidney",
+          "description": "Paired renal filtration organ positioned slightly higher than the right kidney.",
+          "mesh_ids": [
+            "FJ3145"
+          ],
+          "mesh_count": 1,
+          "vertex_count": 1493,
+          "face_count": 2982,
+          "center_m": [
+            0.0621,
+            0.1179,
+            -0.0508
+          ],
+          "bounds_m": [
+            [
+              0.0328,
+              0.0645,
+              -0.0704
+            ],
+            [
+              0.0904,
+              0.1704,
+              -0.0298
+            ]
+          ]
+        },
+        {
+          "fma_id": "FMA15900",
+          "node_name": "FMA15900__Urinary_Bladder",
+          "name": "Urinary Bladder",
+          "description": "Distensible muscular reservoir storing urine.",
+          "mesh_ids": [
+            "FJ3149"
+          ],
+          "mesh_count": 1,
+          "vertex_count": 115,
+          "face_count": 226,
+          "center_m": [
+            -0.0009,
+            -0.1087,
+            -0.0463
+          ],
+          "bounds_m": [
+            [
+              -0.0341,
+              -0.1303,
+              -0.0735
+            ],
+            [
+              0.0326,
+              -0.09,
+              -0.0018
+            ]
+          ]
+        },
+        {
+          "fma_id": "FMA15571",
+          "node_name": "FMA15571__Right_Ureter",
+          "name": "Right Ureter",
+          "description": "Conduit carrying urine from the right kidney to the bladder.",
+          "mesh_ids": [
+            "FJ3146"
+          ],
+          "mesh_count": 1,
+          "vertex_count": 964,
+          "face_count": 1924,
+          "center_m": [
+            -0.0422,
+            0.0539,
+            -0.039
+          ],
+          "bounds_m": [
+            [
+              -0.0728,
+              -0.1088,
+              -0.0697
+            ],
+            [
+              -0.0094,
+              0.137,
+              -0.011
+            ]
+          ]
+        },
+        {
+          "fma_id": "FMA15572",
+          "node_name": "FMA15572__Left_Ureter",
+          "name": "Left Ureter",
+          "description": "Conduit carrying urine from the left kidney to the bladder.",
+          "mesh_ids": [
+            "FJ3144"
+          ],
+          "mesh_count": 1,
+          "vertex_count": 1033,
+          "face_count": 2062,
+          "center_m": [
+            0.0457,
+            0.0679,
+            -0.0436
+          ],
+          "bounds_m": [
+            [
+              0.0233,
+              -0.102,
+              -0.0684
+            ],
+            [
+              0.0794,
+              0.1526,
+              -0.0102
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "asset_id": "bp3d-skeletal-v1",
+      "body_system": "skeletal",
+      "anatomy_structure": "Skeletal System (8 structures)",
+      "description": "Structural bony framework protecting vital organs and enabling movement.",
+      "source": "Official BodyParts3D (DBCLS)",
+      "source_url": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
+      "original_filename": "partof_BP3D_4.0_obj_99.zip",
+      "original_zip_sha256": "1fba9424c85fafa28ccebf939fd4a6b36cce216f51ae5936f790b0419cccee11",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "attribution": "BodyParts3D, \u00a9 The Database Center for Life Science licensed under CC Attribution 4.0 International",
+      "redistribution_rights": "Permitted with attribution under CC BY 4.0",
+      "commercial_use": "Permitted with attribution under CC BY 4.0",
+      "modifications": "Selected system subsets combined from OBJ to glTF 2.0 binary (.glb), converted from mm (Z-up) to meters (Y-up), and assigned system reference colors.",
+      "sha256": "3b3cb9a64cfa5505ef162e39781551e178fb2db34b802fb8377b6adb4c4f9650",
+      "size_kb": 2213.3,
+      "local_path": "assets/anatomy/glb/skeletal.glb",
+      "web_public_path": "/anatomy/skeletal.glb",
+      "organs": [
+        {
+          "fma_id": "FMA46565",
+          "node_name": "FMA46565__Skull",
+          "name": "Skull",
+          "description": "Cranial and facial bones enclosing the brain and sensory organs.",
+          "mesh_ids": [
+            "FJ1282",
+            "FJ1285",
+            "FJ1286",
+            "FJ1289",
+            "FJ1297",
+            "FJ1299",
+            "FJ1305",
+            "FJ1317",
+            "FJ1320",
+            "FJ1331",
+            "FJ1336",
+            "FJ1337"
+          ],
+          "mesh_count": 43,
+          "vertex_count": 19921,
+          "face_count": 39698,
+          "center_m": [
+            -0.0006,
+            0.6158,
+            -0.0319
+          ],
+          "bounds_m": [
+            [
+              -0.0762,
+              0.5011,
+              -0.1493
+            ],
+            [
+              0.0749,
+              0.7164,
+              0.061
+            ]
+          ]
+        },
+        {
+          "fma_id": "FMA7480",
+          "node_name": "FMA7480__Rib_Cage",
+          "name": "Rib Cage",
+          "description": "Thoracic cage protecting the heart, lungs, and great vessels.",
+          "mesh_ids": [
+            "FJ3153",
+            "FJ3178",
+            "FJ3225",
+            "FJ3226",
+            "FJ3227",
+            "FJ3228",
+            "FJ3229",
+            "FJ3230",
+            "FJ3231",
+            "FJ3232",
+            "FJ3233",
+            "FJ3234"
+          ],
+          "mesh_count": 41,
+          "vertex_count": 11756,
+          "face_count": 23292,
+          "center_m": [
+            -0.0004,
+            0.2789,
+            -0.0294
+          ],
+          "bounds_m": [
+            [
+              -0.1371,
+              0.0879,
+              -0.1265
+            ],
+            [
+              0.1362,
+              0.4507,
+              0.084
+            ]
+          ]
+        },
+        {
+          "fma_id": "FMA13478",
+          "node_name": "FMA13478__Vertebral_Column",
+          "name": "Vertebral Column",
+          "description": "Segmented spine supporting posture and enclosing the spinal cord.",
+          "mesh_ids": [
+            "FJ3154",
+            "FJ3155",
+            "FJ3156",
+            "FJ3157",
+            "FJ3158",
+            "FJ3159",
+            "FJ3160",
+            "FJ3161",
+            "FJ3162",
+            "FJ3163",
+            "FJ3164",
+            "FJ3165"
+          ],
+          "mesh_count": 48,
+          "vertex_count": 9022,
+          "face_count": 17998,
+          "center_m": [
+            -0.0007,
+            0.2177,
+            -0.0727
+          ],
+          "bounds_m": [
+            [
+              -0.0603,
+              -0.1371,
+              -0.1373
+            ],
+            [
+              0.0582,
+              0.5616,
+              -0.0143
+            ]
+          ]
+        },
+        {
+          "fma_id": "FMA9578",
+          "node_name": "FMA9578__Pelvis",
+          "name": "Pelvis",
+          "description": "Pelvic girdle supporting the trunk and transmitting loads to lower limbs.",
+          "mesh_ids": [
+            "FJ1426",
+            "FJ1426M",
+            "FJ1428",
+            "FJ1428M",
+            "FJ2815",
+            "FJ3152",
+            "FJ3288",
+            "FJ3393"
+          ],
+          "mesh_count": 8,
+          "vertex_count": 8868,
+          "face_count": 18000,
+          "center_m": [
+            -0.0002,
+            -0.0692,
+            -0.0615
+          ],
+          "bounds_m": [
+            [
+              -0.1448,
+              -0.1681,
+              -0.1373
+            ],
+            [
+              0.1445,
+              0.0381,
+              0.0572
+            ]
+          ]
+        },
+        {
+          "fma_id": "FMA24474",
+          "node_name": "FMA24474__Right_Femur",
+          "name": "Right Femur",
+          "description": "Longest load-bearing bone of the right thigh.",
+          "mesh_ids": [
+            "FJ3365"
+          ],
+          "mesh_count": 1,
+          "vertex_count": 1553,
+          "face_count": 3102,
+          "center_m": [
+            -0.0935,
+            -0.3307,
+            -0.045
+          ],
+          "bounds_m": [
+            [
+              -0.1501,
+              -0.5519,
+              -0.0805
+            ],
+            [
+              -0.0319,
+              -0.0857,
+              -0.0178
+            ]
+          ]
+        },
+        {
+          "fma_id": "FMA24475",
+          "node_name": "FMA24475__Left_Femur",
+          "name": "Left Femur",
+          "description": "Longest load-bearing bone of the left thigh.",
+          "mesh_ids": [
+            "FJ3259"
+          ],
+          "mesh_count": 1,
+          "vertex_count": 1604,
+          "face_count": 3204,
+          "center_m": [
+            0.0935,
+            -0.3307,
+            -0.0449
+          ],
+          "bounds_m": [
+            [
+              0.032,
+              -0.5519,
+              -0.0805
+            ],
+            [
+              0.1502,
+              -0.0858,
+              -0.0177
+            ]
+          ]
+        },
+        {
+          "fma_id": "FMA23130",
+          "node_name": "FMA23130__Right_Humerus",
+          "name": "Right Humerus",
+          "description": "Long bone of the right upper arm.",
+          "mesh_ids": [
+            "FJ3368"
+          ],
+          "mesh_count": 1,
+          "vertex_count": 1894,
+          "face_count": 3784,
+          "center_m": [
+            -0.1914,
+            0.2668,
+            -0.0598
+          ],
+          "bounds_m": [
+            [
+              -0.2408,
+              0.1092,
+              -0.079
+            ],
+            [
+              -0.1401,
+              0.4165,
+              -0.0298
+            ]
+          ]
+        },
+        {
+          "fma_id": "FMA23131",
+          "node_name": "FMA23131__Left_Humerus",
+          "name": "Left Humerus",
+          "description": "Long bone of the left upper arm.",
+          "mesh_ids": [
+            "FJ3262"
+          ],
+          "mesh_count": 1,
+          "vertex_count": 1924,
+          "face_count": 3844,
+          "center_m": [
+            0.1914,
+            0.2668,
+            -0.0598
+          ],
+          "bounds_m": [
+            [
+              0.1401,
+              0.1092,
+              -0.0789
+            ],
+            [
+              0.2408,
+              0.4165,
+              -0.0298
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "asset_id": "bp3d-muscular-v1",
+      "body_system": "muscular",
+      "anatomy_structure": "Muscular System (3 structures)",
+      "description": "Key skeletal and respiratory muscles driving breathing and upper-body motion.",
+      "source": "Official BodyParts3D (DBCLS)",
+      "source_url": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
+      "original_filename": "partof_BP3D_4.0_obj_99.zip",
+      "original_zip_sha256": "1fba9424c85fafa28ccebf939fd4a6b36cce216f51ae5936f790b0419cccee11",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "attribution": "BodyParts3D, \u00a9 The Database Center for Life Science licensed under CC Attribution 4.0 International",
+      "redistribution_rights": "Permitted with attribution under CC BY 4.0",
+      "commercial_use": "Permitted with attribution under CC BY 4.0",
+      "modifications": "Selected system subsets combined from OBJ to glTF 2.0 binary (.glb), converted from mm (Z-up) to meters (Y-up), and assigned system reference colors.",
+      "sha256": "eaab422fa64b3134bfdbf0b9710617ccf2d80323dc14cdd8f94c813c57ab1a2b",
+      "size_kb": 753.6,
+      "local_path": "assets/anatomy/glb/muscular.glb",
+      "web_public_path": "/anatomy/muscular.glb",
+      "organs": [
+        {
+          "fma_id": "FMA13295",
+          "node_name": "FMA13295__Diaphragm",
+          "name": "Diaphragm",
+          "description": "Primary dome-shaped respiratory muscle separating thorax and abdomen.",
+          "mesh_ids": [
+            "FJ3131"
+          ],
+          "mesh_count": 1,
+          "vertex_count": 11005,
+          "face_count": 22000,
+          "center_m": [
+            -0.0067,
+            0.1965,
+            -0.0209
+          ],
+          "bounds_m": [
+            [
+              -0.1223,
+              0.0658,
+              -0.1041
+            ],
+            [
+              0.1208,
+              0.2726,
+              0.0753
+            ]
+          ]
+        },
+        {
+          "fma_id": "FMA13373",
+          "node_name": "FMA13373__Right_Pectoralis_Major",
+          "name": "Right Pectoralis Major",
+          "description": "Major anterior chest muscle driving shoulder adduction and flexion.",
+          "mesh_ids": [
+            "FJ1446",
+            "FJ1464"
+          ],
+          "mesh_count": 2,
+          "vertex_count": 4339,
+          "face_count": 8650,
+          "center_m": [
+            -0.0888,
+            0.3112,
+            0.0401
+          ],
+          "bounds_m": [
+            [
+              -0.1878,
+              0.1848,
+              -0.049
+            ],
+            [
+              -0.0048,
+              0.3938,
+              0.0894
+            ]
+          ]
+        },
+        {
+          "fma_id": "FMA13374",
+          "node_name": "FMA13374__Left_Pectoralis_Major",
+          "name": "Left Pectoralis Major",
+          "description": "Major anterior chest muscle on the left thorax.",
+          "mesh_ids": [
+            "FJ1446M",
+            "FJ1464M"
+          ],
+          "mesh_count": 2,
+          "vertex_count": 4339,
+          "face_count": 8650,
+          "center_m": [
+            0.0888,
+            0.3112,
+            0.0401
+          ],
+          "bounds_m": [
+            [
+              0.0048,
+              0.1848,
+              -0.049
+            ],
+            [
+              0.1878,
+              0.3938,
+              0.0894
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "asset_id": "bp3d-reproductive-v1",
+      "body_system": "reproductive",
+      "anatomy_structure": "Reproductive System (1 structures)",
+      "description": "Pelvic reproductive structures available in the CC BY 4.0 BodyParts3D reference dataset.",
+      "source": "Official BodyParts3D (DBCLS)",
+      "source_url": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
+      "original_filename": "partof_BP3D_4.0_obj_99.zip",
+      "original_zip_sha256": "1fba9424c85fafa28ccebf939fd4a6b36cce216f51ae5936f790b0419cccee11",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "attribution": "BodyParts3D, \u00a9 The Database Center for Life Science licensed under CC Attribution 4.0 International",
+      "redistribution_rights": "Permitted with attribution under CC BY 4.0",
+      "commercial_use": "Permitted with attribution under CC BY 4.0",
+      "modifications": "Selected system subsets combined from OBJ to glTF 2.0 binary (.glb), converted from mm (Z-up) to meters (Y-up), and assigned system reference colors.",
+      "sha256": "ef6c71b5eb02a2abab00669c390a0e3e1b2af1984656ce555b535a318128f4d4",
+      "size_kb": 9.7,
+      "local_path": "assets/anatomy/glb/reproductive.glb",
+      "web_public_path": "/anatomy/reproductive.glb",
+      "organs": [
+        {
+          "fma_id": "FMA9600",
+          "node_name": "FMA9600__Prostate",
+          "name": "Prostate",
+          "description": "Pelvic exocrine gland located inferior to the urinary bladder (male reference dataset).",
+          "mesh_ids": [
+            "FJ3139"
+          ],
+          "mesh_count": 1,
+          "vertex_count": 223,
+          "face_count": 442,
+          "center_m": [
+            -0.0007,
+            -0.1368,
+            -0.0503
+          ],
+          "bounds_m": [
+            [
+              -0.0178,
+              -0.1479,
+              -0.0655
+            ],
+            [
+              0.0165,
+              -0.1276,
+              -0.0335
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}
