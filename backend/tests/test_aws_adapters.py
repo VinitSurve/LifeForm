@@ -38,7 +38,7 @@ def _rsa_pair():
     return priv, priv.public_key()
 
 
-def test_cognito_id_and_access_token_claims_verification(monkeypatch):
+def test_cognito_access_token_verification_and_rejections(monkeypatch):
     priv, pub = _rsa_pair()
     other_priv, _ = _rsa_pair()
 
@@ -52,11 +52,25 @@ def test_cognito_id_and_access_token_claims_verification(monkeypatch):
         cognito_region="ap-south-1",
         cognito_user_pool_id="ap-south-1_TestPool123",
         cognito_app_client_id="client-abc-999",
+        cognito_required_scopes="openid profile",
     )
     cognito_issuer = settings.resolved_cognito_issuer
     now = int(time.time())
 
-    valid_id = jwt.encode(
+    valid_access = jwt.encode(
+        {
+            "sub": "11111111-1111-4111-8111-111111111111",
+            "token_use": "access",
+            "client_id": "client-abc-999",
+            "scope": "openid email profile",
+            "iss": cognito_issuer,
+            "iat": now,
+            "exp": now + 300,
+        },
+        priv,
+        algorithm="RS256",
+    )
+    id_token = jwt.encode(
         {
             "sub": "11111111-1111-4111-8111-111111111111",
             "email": "user@example.test",
@@ -69,11 +83,12 @@ def test_cognito_id_and_access_token_claims_verification(monkeypatch):
         priv,
         algorithm="RS256",
     )
-    valid_access = jwt.encode(
+    missing_scope = jwt.encode(
         {
             "sub": "11111111-1111-4111-8111-111111111111",
             "token_use": "access",
             "client_id": "client-abc-999",
+            "scope": "openid",
             "iss": cognito_issuer,
             "iat": now,
             "exp": now + 300,
@@ -86,7 +101,21 @@ def test_cognito_id_and_access_token_claims_verification(monkeypatch):
             "sub": "11111111-1111-4111-8111-111111111111",
             "token_use": "access",
             "client_id": "wrong-client",
+            "scope": "openid profile",
             "iss": cognito_issuer,
+            "iat": now,
+            "exp": now + 300,
+        },
+        priv,
+        algorithm="RS256",
+    )
+    wrong_issuer = jwt.encode(
+        {
+            "sub": "11111111-1111-4111-8111-111111111111",
+            "token_use": "access",
+            "client_id": "client-abc-999",
+            "scope": "openid profile",
+            "iss": "https://cognito-idp.us-east-1.amazonaws.com/wrong_pool",
             "iat": now,
             "exp": now + 300,
         },
@@ -96,8 +125,9 @@ def test_cognito_id_and_access_token_claims_verification(monkeypatch):
     tampered = jwt.encode(
         {
             "sub": "11111111-1111-4111-8111-111111111111",
-            "token_use": "id",
-            "aud": "client-abc-999",
+            "token_use": "access",
+            "client_id": "client-abc-999",
+            "scope": "openid profile",
             "iss": cognito_issuer,
             "iat": now,
             "exp": now + 300,
@@ -106,18 +136,21 @@ def test_cognito_id_and_access_token_claims_verification(monkeypatch):
         algorithm="RS256",
     )
 
-    user_id = auth_module.verify_cognito_jwt(valid_id, settings)
-    assert user_id.provider == "cognito"
-    assert user_id.email == "user@example.test"
-
     user_access = auth_module.verify_cognito_jwt(valid_access, settings)
     assert user_access.provider == "cognito"
     assert user_access.email is None
+    assert "profile" in user_access.scopes
 
-    for bad_token in (wrong_client, tampered):
+    # Negative: ID tokens, wrong client, wrong issuer, and tampered keys rejected 401
+    for bad_token in (id_token, wrong_client, wrong_issuer, tampered):
         with pytest.raises(LifeFormError) as exc:
             auth_module.verify_cognito_jwt(bad_token, settings)
         assert exc.value.status_code == 401
+
+    # Negative: access token missing required scope rejected 403
+    with pytest.raises(LifeFormError) as scope_exc:
+        auth_module.verify_cognito_jwt(missing_scope, settings)
+    assert scope_exc.value.status_code == 403
 
 
 def test_s3_backup_presign_list_delete_and_isolation():

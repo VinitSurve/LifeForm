@@ -44,37 +44,52 @@ CREATE TABLE IF NOT EXISTS public.identity_mappings (
 CREATE TABLE IF NOT EXISTS public.medical_record_metadata (
   id UUID PRIMARY KEY,
   user_id UUID NOT NULL REFERENCES public.account_preferences(user_id) ON DELETE CASCADE,
+  client_entry_id TEXT NULL,
   category TEXT NOT NULL CHECK (category IN ('lab_report', 'prescription', 'imaging_report', 'clinical_note', 'vital_log', 'other')),
   document_sha256 CHAR(64) NOT NULL,
   page_count INTEGER NOT NULL DEFAULT 1 CHECK (page_count >= 1),
   source_type TEXT NOT NULL CHECK (source_type IN ('pdf_upload', 'image_upload', 'camera_scan', 'device_import')),
   encrypted_s3_key TEXT NULL,
   encryption_format TEXT NOT NULL DEFAULT 'LOCAL_DEVICE_ONLY' CHECK (encryption_format IN ('LOCAL_DEVICE_ONLY', 'LIFEFORM_ENCRYPTED_BACKUP_V1')),
+  sync_version INTEGER NOT NULL DEFAULT 1,
   recorded_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_medical_record_metadata_user_date
   ON public.medical_record_metadata (user_id, recorded_at DESC);
 
+CREATE UNIQUE INDEX IF NOT EXISTS uq_medical_record_metadata_user_client_id
+  ON public.medical_record_metadata (user_id, client_entry_id)
+  WHERE client_entry_id IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS public.timeline_entries (
   id UUID PRIMARY KEY,
   user_id UUID NOT NULL REFERENCES public.account_preferences(user_id) ON DELETE CASCADE,
   record_metadata_id UUID NULL REFERENCES public.medical_record_metadata(id) ON DELETE SET NULL,
+  client_entry_id TEXT NULL,
   entry_category TEXT NOT NULL CHECK (entry_category IN ('lab_report', 'measurement', 'user_note', 'document')),
   source_label TEXT NOT NULL,
   verification_status TEXT NOT NULL CHECK (verification_status IN ('unverified_ocr', 'user_verified', 'manual_entry', 'device_imported')),
+  sync_version INTEGER NOT NULL DEFAULT 1,
   occurred_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_timeline_entries_user_occurred
   ON public.timeline_entries (user_id, occurred_at DESC);
 
+CREATE UNIQUE INDEX IF NOT EXISTS uq_timeline_entries_user_client_id
+  ON public.timeline_entries (user_id, client_entry_id)
+  WHERE client_entry_id IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS public.extracted_observations (
   id UUID PRIMARY KEY,
   user_id UUID NOT NULL REFERENCES public.account_preferences(user_id) ON DELETE CASCADE,
   record_metadata_id UUID NULL REFERENCES public.medical_record_metadata(id) ON DELETE CASCADE,
+  client_entry_id TEXT NULL,
   metric_name TEXT NOT NULL,
   numeric_value DOUBLE PRECISION NULL,
   unit TEXT NULL,
@@ -82,12 +97,18 @@ CREATE TABLE IF NOT EXISTS public.extracted_observations (
   page_number INTEGER NULL CHECK (page_number IS NULL OR page_number >= 1),
   extraction_confidence DOUBLE PRECISION NULL CHECK (extraction_confidence IS NULL OR (extraction_confidence >= 0.0 AND extraction_confidence <= 1.0)),
   verification_status TEXT NOT NULL CHECK (verification_status IN ('unverified_ocr', 'user_verified', 'manual_entry', 'device_imported')),
+  sync_version INTEGER NOT NULL DEFAULT 1,
   observed_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_extracted_observations_user_metric
   ON public.extracted_observations (user_id, metric_name, observed_at DESC);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_extracted_observations_user_client_id
+  ON public.extracted_observations (user_id, client_entry_id)
+  WHERE client_entry_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS public.analytics_baseline_snapshots (
   id UUID PRIMARY KEY,

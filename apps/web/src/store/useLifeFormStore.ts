@@ -1,4 +1,12 @@
 import { create } from "zustand";
+import {
+  enqueueDeduplicatedSyncOp,
+  fetchRemoteObservationsSnapshot,
+  fetchRemoteProfileSnapshot,
+  flushPendingSyncQueue,
+  mergeMeasurementsDeduplicated,
+  type PendingSyncOp,
+} from "../lib/accountSync";
 import type { MeasurementPoint } from "../lib/analyticsLocal";
 import type { AuthSession, AuthUser } from "../lib/cognitoAuth";
 import { loadEncryptedVaultItem, saveEncryptedVaultItem, wipeEncryptedVault } from "../lib/cryptoVault";
@@ -52,6 +60,7 @@ interface VaultPayload {
   measurements: MeasurementPoint[];
   documents: HealthDocumentRecord[];
   timeline: TimelineEvent[];
+  pendingSyncQueue?: PendingSyncOp[];
 }
 
 const DEFAULT_PROFILE: UserProfile = {
@@ -75,6 +84,9 @@ interface LifeFormState {
   vaultLoaded: boolean;
   theme: "light" | "dark";
   isOnline: boolean;
+  syncStatus: "idle" | "syncing" | "synced" | "offline" | "error";
+  syncError: string | null;
+  pendingSyncQueue: PendingSyncOp[];
   profile: UserProfile;
   measurements: MeasurementPoint[];
   documents: HealthDocumentRecord[];
@@ -83,6 +95,8 @@ interface LifeFormState {
   setLocalGuestMode: (enabled: boolean) => void;
   setAuthReady: (ready: boolean) => void;
   setOnline: (online: boolean) => void;
+  syncWithRemote: () => Promise<void>;
+  pullRemoteMetadata: () => Promise<void>;
   toggleTheme: () => void;
   hydrateVault: () => Promise<void>;
   updateProfile: (patch: Partial<UserProfile>) => Promise<void>;
@@ -103,6 +117,7 @@ async function persistVault(state: LifeFormState) {
     measurements: state.measurements,
     documents: state.documents,
     timeline: state.timeline,
+    pendingSyncQueue: state.pendingSyncQueue,
   };
   await saveEncryptedVaultItem(VAULT_KEY, payload);
 }
@@ -115,6 +130,9 @@ export const useLifeFormStore = create<LifeFormState>((set, get) => ({
   vaultLoaded: false,
   theme: "light",
   isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+  syncStatus: typeof navigator !== "undefined" && !navigator.onLine ? "offline" : "idle",
+  syncError: null,
+  pendingSyncQueue: [],
   profile: DEFAULT_PROFILE,
   measurements: [],
   documents: [],
@@ -123,7 +141,55 @@ export const useLifeFormStore = create<LifeFormState>((set, get) => ({
   setSession: (session) => set({ session, user: session?.user ?? null }),
   setLocalGuestMode: (enabled) => set({ localGuestMode: enabled }),
   setAuthReady: (ready) => set({ authReady: ready }),
-  setOnline: (online) => set({ isOnline: online }),
+  setOnline: (online) =>
+    set((s) => ({
+      isOnline: online,
+      syncStatus: !online ? "offline" : s.pendingSyncQueue.length > 0 ? "idle" : s.syncStatus,
+    })),
+
+  syncWithRemote: async () => {
+    const state = get();
+    if (!state.session) return;
+    if (!state.isOnline) {
+      set({ syncStatus: "offline" });
+      return;
+    }
+    if (state.pendingSyncQueue.length === 0) {
+      set({ syncStatus: "synced", syncError: null });
+      return;
+    }
+    set({ syncStatus: "syncing", syncError: null });
+    const res = await flushPendingSyncQueue(state.pendingSyncQueue, state.session.access_token);
+    set({
+      pendingSyncQueue: res.remaining,
+      syncStatus: res.errorMessage ? "error" : "synced",
+      syncError: res.errorMessage,
+    });
+    await persistVault(get());
+  },
+
+  pullRemoteMetadata: async () => {
+    const state = get();
+    if (!state.session || !state.isOnline) return;
+    set({ syncStatus: "syncing", syncError: null });
+    try {
+      const [remoteProfile, remoteObs] = await Promise.all([
+        fetchRemoteProfileSnapshot(state.session.access_token),
+        fetchRemoteObservationsSnapshot(state.session.access_token),
+      ]);
+      set((s) => ({
+        profile: remoteProfile ? { ...s.profile, ...remoteProfile } : s.profile,
+        measurements: mergeMeasurementsDeduplicated(s.measurements, remoteObs),
+        syncStatus: s.pendingSyncQueue.length > 0 ? "idle" : "synced",
+      }));
+      await persistVault(get());
+    } catch (err) {
+      set({
+        syncStatus: "error",
+        syncError: err instanceof Error ? err.message : "Failed to load remote metadata.",
+      });
+    }
+  },
 
   toggleTheme: () =>
     set((s) => {
@@ -143,6 +209,7 @@ export const useLifeFormStore = create<LifeFormState>((set, get) => ({
           measurements: saved.measurements ?? [],
           documents: saved.documents ?? [],
           timeline: saved.timeline ?? [],
+          pendingSyncQueue: saved.pendingSyncQueue ?? [],
           vaultLoaded: true,
         });
         return;
@@ -154,8 +221,21 @@ export const useLifeFormStore = create<LifeFormState>((set, get) => ({
   },
 
   updateProfile: async (patch) => {
-    set((s) => ({ profile: { ...s.profile, ...patch } }));
+    set((s) => {
+      const nextProfile = { ...s.profile, ...patch };
+      return {
+        profile: nextProfile,
+        pendingSyncQueue: enqueueDeduplicatedSyncOp(s.pendingSyncQueue, {
+          opKey: "profile",
+          kind: "profile",
+          payload: nextProfile,
+        }),
+      };
+    });
     await persistVault(get());
+    if (get().session && get().isOnline) {
+      await get().syncWithRemote();
+    }
   },
 
   addMeasurement: async (m) => {
@@ -168,11 +248,36 @@ export const useLifeFormStore = create<LifeFormState>((set, get) => ({
       summary: `Recorded via ${m.source}`,
       verificationStatus: m.verification_status,
     };
-    set((s) => ({
-      measurements: [...s.measurements, m],
-      timeline: [event, ...s.timeline],
-    }));
+    set((s) => {
+      let queue = enqueueDeduplicatedSyncOp(s.pendingSyncQueue, {
+        opKey: `obs:${m.id}`,
+        kind: "observation",
+        clientEntryId: m.id,
+        metricName: m.metric_type,
+        numericValue: m.value,
+        unit: m.unit,
+        verificationStatus: m.verification_status,
+        observedAt: m.recorded_at,
+      });
+      queue = enqueueDeduplicatedSyncOp(queue, {
+        opKey: `tl:${event.id}`,
+        kind: "timeline_entry",
+        clientEntryId: event.id,
+        entryCategory: event.category,
+        sourceLabel: event.source,
+        verificationStatus: event.verificationStatus,
+        occurredAt: event.occurredAt,
+      });
+      return {
+        measurements: [...s.measurements, m],
+        timeline: [event, ...s.timeline],
+        pendingSyncQueue: queue,
+      };
+    });
     await persistVault(get());
+    if (get().session && get().isOnline) {
+      await get().syncWithRemote();
+    }
   },
 
   addDocument: async (doc) => {
@@ -185,11 +290,34 @@ export const useLifeFormStore = create<LifeFormState>((set, get) => ({
       summary: `${doc.extractedItems.length} candidate field(s) extracted for user review`,
       verificationStatus: doc.extractedItems.some((i) => !i.verified) ? "unverified_ocr" : "user_verified",
     };
-    set((s) => ({
-      documents: [doc, ...s.documents],
-      timeline: [event, ...s.timeline],
-    }));
+    set((s) => {
+      let queue = enqueueDeduplicatedSyncOp(s.pendingSyncQueue, {
+        opKey: `rec:${doc.id}`,
+        kind: "record_metadata",
+        clientEntryId: doc.id,
+        category: doc.category,
+        pageCount: Math.max(1, doc.pageCount),
+        recordedAt: doc.uploadedAt,
+      });
+      queue = enqueueDeduplicatedSyncOp(queue, {
+        opKey: `tl:${event.id}`,
+        kind: "timeline_entry",
+        clientEntryId: event.id,
+        entryCategory: event.category,
+        sourceLabel: "Document Metadata",
+        verificationStatus: event.verificationStatus,
+        occurredAt: event.occurredAt,
+      });
+      return {
+        documents: [doc, ...s.documents],
+        timeline: [event, ...s.timeline],
+        pendingSyncQueue: queue,
+      };
+    });
     await persistVault(get());
+    if (get().session && get().isOnline) {
+      await get().syncWithRemote();
+    }
   },
 
   verifyExtractedField: async (docId, fieldId, correctedValue, correctedUnit) => {
@@ -244,8 +372,22 @@ export const useLifeFormStore = create<LifeFormState>((set, get) => ({
       summary,
       verificationStatus: "manual_entry",
     };
-    set((s) => ({ timeline: [evt, ...s.timeline] }));
+    set((s) => ({
+      timeline: [evt, ...s.timeline],
+      pendingSyncQueue: enqueueDeduplicatedSyncOp(s.pendingSyncQueue, {
+        opKey: `tl:${evt.id}`,
+        kind: "timeline_entry",
+        clientEntryId: evt.id,
+        entryCategory: evt.category,
+        sourceLabel: evt.source,
+        verificationStatus: evt.verificationStatus,
+        occurredAt: evt.occurredAt,
+      }),
+    }));
     await persistVault(get());
+    if (get().session && get().isOnline) {
+      await get().syncWithRemote();
+    }
   },
 
   exportVaultSnapshot: () => {
@@ -275,6 +417,9 @@ export const useLifeFormStore = create<LifeFormState>((set, get) => ({
       measurements: [],
       documents: [],
       timeline: [],
+      pendingSyncQueue: [],
+      syncStatus: "idle",
+      syncError: null,
     });
   },
 }));

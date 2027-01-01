@@ -44,7 +44,10 @@ data class PersistedAuthSession(
     val expiresAtEpochSec: Long,
     val userId: String,
     val email: String? = null,
-)
+) {
+    /** Strictly returns the Cognito OAuth 2.0 access token (never idToken) for backend API calls. */
+    fun apiBearerToken(): String = accessToken
+}
 
 sealed class OAuthResult {
     data class Success(val session: PersistedAuthSession) : OAuthResult()
@@ -140,14 +143,20 @@ class CognitoOAuthManager(
         return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
     }
 
+    fun isConfigured(): Boolean = normalizedBaseUrl().isNotBlank() && clientId.isNotBlank()
+
     fun beginGoogleOAuth(): String {
+        val base = normalizedBaseUrl()
+        if (base.isBlank() || clientId.isBlank()) {
+            throw IllegalStateException("AWS Cognito domain or client ID is not configured in this build.")
+        }
         val verifier = randomBase64Url(48)
         val state = randomBase64Url(24)
         val pending = PendingPkceState(codeVerifier = verifier, state = state, createdAtMs = clockMs())
         store.savePendingPkceJson(json.encodeToString(pending))
 
         val challenge = computeS256Challenge(verifier)
-        return "${normalizedBaseUrl()}/oauth2/authorize" +
+        return "$base/oauth2/authorize" +
             "?client_id=${enc(clientId)}" +
             "&response_type=code" +
             "&scope=${enc("openid email profile")}" +

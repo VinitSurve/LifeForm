@@ -54,6 +54,19 @@ def test_real_rs256_jwt_verification_and_rejection(monkeypatch):
     valid_token = jwt.encode(
         {
             "sub": "11111111-1111-4111-8111-111111111111",
+            "token_use": "access",
+            "client_id": "e2e-app-client-01",
+            "scope": "openid email profile",
+            "iss": issuer,
+            "iat": now,
+            "exp": now + 300,
+        },
+        priv,
+        algorithm="RS256",
+    )
+    id_token_rejected = jwt.encode(
+        {
+            "sub": "11111111-1111-4111-8111-111111111111",
             "email": "synthetic@example.test",
             "token_use": "id",
             "aud": "e2e-app-client-01",
@@ -67,8 +80,9 @@ def test_real_rs256_jwt_verification_and_rejection(monkeypatch):
     expired_token = jwt.encode(
         {
             "sub": "11111111-1111-4111-8111-111111111111",
-            "token_use": "id",
-            "aud": "e2e-app-client-01",
+            "token_use": "access",
+            "client_id": "e2e-app-client-01",
+            "scope": "openid",
             "iss": issuer,
             "iat": now - 600,
             "exp": now - 10,
@@ -76,11 +90,12 @@ def test_real_rs256_jwt_verification_and_rejection(monkeypatch):
         priv,
         algorithm="RS256",
     )
-    wrong_aud_token = jwt.encode(
+    wrong_client_token = jwt.encode(
         {
             "sub": "11111111-1111-4111-8111-111111111111",
-            "token_use": "id",
-            "aud": "wrong-aud",
+            "token_use": "access",
+            "client_id": "wrong-client",
+            "scope": "openid",
             "iss": issuer,
             "iat": now,
             "exp": now + 300,
@@ -91,8 +106,9 @@ def test_real_rs256_jwt_verification_and_rejection(monkeypatch):
     bad_sig_token = jwt.encode(
         {
             "sub": "11111111-1111-4111-8111-111111111111",
-            "token_use": "id",
-            "aud": "e2e-app-client-01",
+            "token_use": "access",
+            "client_id": "e2e-app-client-01",
+            "scope": "openid",
             "iss": issuer,
             "iat": now,
             "exp": now + 300,
@@ -103,7 +119,7 @@ def test_real_rs256_jwt_verification_and_rejection(monkeypatch):
 
     try:
         with TestClient(app) as client:
-            # 1. Valid Cognito JWT succeeds
+            # 1. Valid Cognito access token succeeds
             ok = client.post(
                 "/api/v1/analytics/baselines",
                 headers={"Authorization": f"Bearer {valid_token}"},
@@ -112,7 +128,15 @@ def test_real_rs256_jwt_verification_and_rejection(monkeypatch):
             assert ok.status_code == 200
             assert ok.json()["bmi_context"]["bmi"] == 22.86
 
-            # 2. Expired JWT rejected
+            # 2. Cognito ID token rejected at API boundary
+            id_res = client.post(
+                "/api/v1/analytics/baselines",
+                headers={"Authorization": f"Bearer {id_token_rejected}"},
+                json={"measurements": []},
+            )
+            assert id_res.status_code == 401
+
+            # 3. Expired JWT rejected
             exp_res = client.post(
                 "/api/v1/analytics/baselines",
                 headers={"Authorization": f"Bearer {expired_token}"},
@@ -121,10 +145,10 @@ def test_real_rs256_jwt_verification_and_rejection(monkeypatch):
             assert exp_res.status_code == 401
             assert "expired" in exp_res.json()["message"].lower()
 
-            # 3. Wrong audience rejected
+            # 4. Wrong client_id rejected
             aud_res = client.post(
                 "/api/v1/analytics/baselines",
-                headers={"Authorization": f"Bearer {wrong_aud_token}"},
+                headers={"Authorization": f"Bearer {wrong_client_token}"},
                 json={"measurements": []},
             )
             assert aud_res.status_code == 401

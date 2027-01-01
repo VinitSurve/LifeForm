@@ -38,6 +38,7 @@ class ProfilePreferencesUpsert(BaseModel):
 
 
 class RecordMetadataCreate(BaseModel):
+    client_entry_id: str | None = Field(default=None, max_length=128)
     category: Literal["lab_report", "prescription", "imaging_report", "clinical_note", "vital_log", "other"]
     document_sha256: str = Field(..., min_length=64, max_length=64)
     page_count: int = Field(default=1, ge=1, le=500)
@@ -48,6 +49,7 @@ class RecordMetadataCreate(BaseModel):
 
 
 class TimelineEntryCreate(BaseModel):
+    client_entry_id: str | None = Field(default=None, max_length=128)
     record_metadata_id: str | None = None
     entry_category: Literal["lab_report", "measurement", "user_note", "document"]
     source_label: str = Field(..., min_length=1, max_length=120)
@@ -55,7 +57,15 @@ class TimelineEntryCreate(BaseModel):
     occurred_at: datetime
 
 
+class TimelineEntryUpdate(BaseModel):
+    source_label: str | None = Field(default=None, min_length=1, max_length=120)
+    verification_status: Literal["unverified_ocr", "user_verified", "manual_entry", "device_imported"] | None = None
+    occurred_at: datetime | None = None
+    expected_version: int | None = Field(default=None, ge=1)
+
+
 class ObservationCreate(BaseModel):
+    client_entry_id: str | None = Field(default=None, max_length=128)
     record_metadata_id: str | None = None
     metric_name: str = Field(..., min_length=1, max_length=120)
     numeric_value: float | None = None
@@ -65,6 +75,14 @@ class ObservationCreate(BaseModel):
     extraction_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     verification_status: Literal["unverified_ocr", "user_verified", "manual_entry", "device_imported"]
     observed_at: datetime
+
+
+class ObservationUpdate(BaseModel):
+    numeric_value: float | None = None
+    unit: str | None = Field(default=None, max_length=32)
+    reference_range: str | None = Field(default=None, max_length=64)
+    verification_status: Literal["unverified_ocr", "user_verified", "manual_entry", "device_imported"] | None = None
+    expected_version: int | None = Field(default=None, ge=1)
 
 
 @router.get("/profile")
@@ -144,6 +162,28 @@ async def create_my_timeline_entry(
     return db_repository.create_timeline_entry(settings, user.user_id, payload.model_dump())
 
 
+@router.put("/timeline/{entry_id}")
+async def update_my_timeline_entry(
+    entry_id: str,
+    payload: TimelineEntryUpdate,
+    user: AuthenticatedUser = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    _require_db(settings)
+    return db_repository.update_timeline_entry(settings, user.user_id, entry_id, payload.model_dump())
+
+
+@router.delete("/timeline/{entry_id}")
+async def delete_my_timeline_entry(
+    entry_id: str,
+    user: AuthenticatedUser = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    _require_db(settings)
+    db_repository.delete_timeline_entry(settings, user.user_id, entry_id)
+    return {"deleted": True, "id": entry_id}
+
+
 @router.get("/observations")
 async def list_my_observations(
     user: AuthenticatedUser = Depends(get_current_user),
@@ -161,3 +201,25 @@ async def create_my_observation(
 ) -> dict:
     _require_db(settings)
     return db_repository.create_observation(settings, user.user_id, payload.model_dump())
+
+
+@router.put("/observations/{observation_id}")
+async def update_my_observation(
+    observation_id: str,
+    payload: ObservationUpdate,
+    user: AuthenticatedUser = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    _require_db(settings)
+    return db_repository.update_observation(settings, user.user_id, observation_id, payload.model_dump())
+
+
+@router.delete("/observations/{observation_id}")
+async def delete_my_observation(
+    observation_id: str,
+    user: AuthenticatedUser = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    _require_db(settings)
+    db_repository.delete_observation(settings, user.user_id, observation_id)
+    return {"deleted": True, "id": observation_id}

@@ -75,16 +75,32 @@ class CognitoOAuthTest {
     }
 
     @Test
+    fun `guards unconfigured Cognito client without throwing invalid URL`() {
+        val unconfigured = CognitoOAuthManager("", "", InMemorySessionStore(), FakeAuthTransport())
+        assertFalse(unconfigured.isConfigured())
+        var failed = false
+        try {
+            unconfigured.beginGoogleOAuth()
+        } catch (_: IllegalStateException) {
+            failed = true
+        }
+        assertTrue(failed)
+    }
+
+    @Test
     fun `exchanges valid code once and rejects replayed callback`() {
         val store = InMemorySessionStore()
         val transport = FakeAuthTransport()
         val mgr = CognitoOAuthManager("lifeform.auth.ap-south-1.amazoncognito.com", "client-1", store, transport)
+        assertTrue(mgr.isConfigured())
         val authUrl = mgr.beginGoogleOAuth()
         val state = extractParam(authUrl, "state")
 
         val ok = mgr.handleCallbackParams("lifeform", "auth", "/callback", mapOf("code" to "code-once", "state" to state))
         assertTrue(ok is OAuthResult.Success)
-        assertEquals("user@example.test", (ok as OAuthResult.Success).session.email)
+        val session = (ok as OAuthResult.Success).session
+        assertEquals("user@example.test", session.email)
+        assertEquals("acc-123", session.apiBearerToken())
         assertTrue(transport.calls.any { it.contains("/oauth2/token") && it.contains("grant_type=authorization_code") })
         assertNotNull(store.loadSessionJson())
 

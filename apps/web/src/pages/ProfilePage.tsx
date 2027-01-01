@@ -11,8 +11,19 @@ import { createEncryptedBackupBundle, restoreEncryptedBackupBundle } from "../li
 import { useLifeFormStore } from "../store/useLifeFormStore";
 
 export const ProfilePage: React.FC = () => {
-  const { profile, session, updateProfile, exportVaultSnapshot, restoreVaultSnapshot, clearAllLocalData } =
-    useLifeFormStore();
+  const {
+    profile,
+    session,
+    isOnline,
+    syncStatus,
+    syncError,
+    pendingSyncQueue,
+    updateProfile,
+    syncWithRemote,
+    exportVaultSnapshot,
+    restoreVaultSnapshot,
+    clearAllLocalData,
+  } = useLifeFormStore();
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [passphrase, setPassphrase] = useState("");
   const [backupStatus, setBackupStatus] = useState<string | null>(null);
@@ -21,8 +32,13 @@ export const ProfilePage: React.FC = () => {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSavedMsg("Saved securely in local AES-GCM vault.");
-    setTimeout(() => setSavedMsg(null), 3000);
+    if (session && isOnline) {
+      await syncWithRemote();
+      setSavedMsg("Saved in local AES-GCM vault and synced profile metadata.");
+    } else {
+      setSavedMsg("Saved securely in local AES-GCM vault (queued for metadata sync when online).");
+    }
+    setTimeout(() => setSavedMsg(null), 3500);
   };
 
   const handleExportBackup = async () => {
@@ -241,10 +257,31 @@ export const ProfilePage: React.FC = () => {
           </label>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <button type="submit" className="px-4 py-2 rounded-xl bg-[#0070C0] text-white text-xs font-semibold">
             Save Profile
           </button>
+          {session && (
+            <button
+              type="button"
+              disabled={!isOnline || syncStatus === "syncing"}
+              onClick={() => void syncWithRemote()}
+              className="px-3 py-2 rounded-xl border border-[var(--lf-border)] text-xs font-semibold disabled:opacity-50"
+            >
+              {syncStatus === "syncing"
+                ? "Syncing Metadata…"
+                : `Sync Metadata (${pendingSyncQueue.length} pending)`}
+            </button>
+          )}
+          <span className="text-[11px] text-[var(--lf-text-muted)]">
+            {!isOnline
+              ? "Offline mode — encrypted locally"
+              : syncStatus === "synced"
+                ? "Cloud metadata synced"
+                : syncStatus === "error" && syncError
+                  ? `Sync error: ${syncError}`
+                  : "Local-first vault active"}
+          </span>
           {savedMsg && <span className="text-xs text-emerald-600">{savedMsg}</span>}
         </div>
       </form>

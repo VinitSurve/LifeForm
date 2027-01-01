@@ -103,6 +103,8 @@ describe("AWS Cognito, S3 & CloudFront adapters (Web)", () => {
     );
     expect(session.user.id).toBe("cog-uuid-1");
     expect(session.user.email).toBe("user@example.test");
+    expect(session.access_token).toBe("acc-token-1");
+    expect(session.idToken).toBe(idJwt);
 
     // Replayed code rejected even with fresh PKCE state
     const authUrl3 = await beginCognitoLoginUrl({ identityProvider: "Google" }, cognitoConfig);

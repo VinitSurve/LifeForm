@@ -24,7 +24,7 @@ export interface AuthSession {
   refreshToken: string | null;
   expiresAtEpochSec: number;
   user: AuthUser;
-  /** Convenience bearer token sent to FastAPI (ID token includes verified email + aud). */
+  /** Cognito OAuth 2.0 access token (token_use=access) sent in API Authorization headers. */
   access_token: string;
 }
 
@@ -225,7 +225,7 @@ export async function handleCognitoCallbackUrl(
     refreshToken: tokens.refresh_token ?? null,
     expiresAtEpochSec,
     user: { id: sub, email },
-    access_token: tokens.id_token,
+    access_token: tokens.access_token,
   };
   savePersistedSession(session);
   return session;
@@ -273,7 +273,7 @@ export async function refreshCognitoSession(
     refreshToken: tokens.refresh_token ?? current.refreshToken,
     expiresAtEpochSec: Math.floor(nowMs() / 1000) + (tokens.expires_in ?? 3600),
     user: { id: sub, email },
-    access_token: tokens.id_token,
+    access_token: tokens.access_token,
   };
   savePersistedSession(updated);
   return updated;

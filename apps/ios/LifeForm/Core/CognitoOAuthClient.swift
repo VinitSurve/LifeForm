@@ -33,6 +33,9 @@ public struct PersistedAuthSession: Codable, Sendable, Equatable {
     public let expiresAtEpochSec: TimeInterval
     public let userId: String
     public let email: String?
+
+    /// Strictly returns the Cognito OAuth 2.0 access token (never idToken) for backend API Bearer headers.
+    public var apiBearerToken: String { accessToken }
 }
 
 public enum OAuthExchangeResult: Sendable, Equatable {

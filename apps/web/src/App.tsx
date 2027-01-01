@@ -54,6 +54,8 @@ export const App: React.FC = () => {
     setAuthReady,
     setOnline,
     hydrateVault,
+    syncWithRemote,
+    pullRemoteMetadata,
   } = useLifeFormStore();
 
   useEffect(() => {
@@ -61,14 +63,20 @@ export const App: React.FC = () => {
     restoreCognitoSession()
       .then((restored) => {
         setSession(restored);
+        if (restored) {
+          void syncWithRemote().then(() => pullRemoteMetadata());
+        }
       })
       .finally(() => {
         setAuthReady(true);
       });
-  }, [hydrateVault, setAuthReady, setSession]);
+  }, [hydrateVault, pullRemoteMetadata, setAuthReady, setSession, syncWithRemote]);
 
   useEffect(() => {
-    const onOnline = () => setOnline(true);
+    const onOnline = () => {
+      setOnline(true);
+      void syncWithRemote();
+    };
     const onOffline = () => setOnline(false);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
@@ -76,7 +84,7 @@ export const App: React.FC = () => {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
-  }, [setOnline]);
+  }, [setOnline, syncWithRemote]);
 
   if (!authReady) {
     return (

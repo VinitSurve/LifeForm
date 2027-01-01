@@ -29,6 +29,7 @@ import java.time.Instant
 
 data class AppUiState(
     val isAuthenticated: Boolean = false,
+    val cognitoConfigured: Boolean = false,
     val authModeLabel: String = "",
     val authError: String? = null,
     val authLoading: Boolean = false,
@@ -58,7 +59,7 @@ class LifeFormViewModel(application: Application) : AndroidViewModel(application
         },
     )
 
-    private val _uiState = MutableStateFlow(AppUiState())
+    private val _uiState = MutableStateFlow(AppUiState(cognitoConfigured = oauthManager.isConfigured()))
     val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
 
     init {
@@ -114,10 +115,22 @@ class LifeFormViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun buildCognitoGoogleOAuthIntent(): Intent {
+    fun buildCognitoGoogleOAuthIntent(): Intent? {
+        if (!oauthManager.isConfigured()) {
+            _uiState.update {
+                it.copy(
+                    authError = "AWS Cognito configuration is missing in .env.local (VITE_COGNITO_DOMAIN and VITE_COGNITO_CLIENT_ID required).",
+                )
+            }
+            return null
+        }
         _uiState.update { it.copy(authError = null) }
-        val url = oauthManager.beginGoogleOAuth()
-        return Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        return runCatching {
+            Intent(Intent.ACTION_VIEW, Uri.parse(oauthManager.beginGoogleOAuth()))
+        }.getOrElse { exc ->
+            _uiState.update { it.copy(authError = exc.message ?: "Unable to launch Cognito OAuth.") }
+            null
+        }
     }
 
     fun handleOAuthCallbackUri(uri: Uri?) {

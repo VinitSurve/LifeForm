@@ -70,11 +70,17 @@ fun AuthScreen(state: AppUiState, viewModel: LifeFormViewModel) {
         }
         Spacer(Modifier.height(24.dp))
         Button(
-            enabled = !state.authLoading,
-            onClick = { context.startActivity(viewModel.buildCognitoGoogleOAuthIntent()) },
+            enabled = !state.authLoading && state.cognitoConfigured,
+            onClick = { viewModel.buildCognitoGoogleOAuthIntent()?.let { context.startActivity(it) } },
             modifier = Modifier.fillMaxWidth().height(50.dp),
         ) {
-            Text(if (state.authLoading) "Verifying PKCE OAuth…" else "Continue with Google (AWS Cognito PKCE)")
+            Text(
+                when {
+                    !state.cognitoConfigured -> "Cognito Not Configured (Local Vault Available)"
+                    state.authLoading -> "Verifying PKCE OAuth…"
+                    else -> "Continue with Google (AWS Cognito PKCE)"
+                },
+            )
         }
         Spacer(Modifier.height(12.dp))
         OutlinedButton(

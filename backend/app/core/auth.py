@@ -1,4 +1,4 @@
-"""Amazon Cognito User Pool JWT verification via JWKS (RS256)."""
+"""Amazon Cognito User Pool API access-token verification via JWKS (RS256)."""
 
 from dataclasses import dataclass
 from functools import lru_cache
@@ -18,6 +18,7 @@ class AuthenticatedUser:
     email: str | None
     role: str
     provider: str = "cognito"
+    scopes: tuple[str, ...] = ()
 
 
 @lru_cache
@@ -26,7 +27,13 @@ def _jwks_client(jwks_url: str) -> PyJWKClient:
 
 
 def verify_cognito_jwt(token: str, settings: Settings) -> AuthenticatedUser:
-    """Validate an AWS Cognito User Pool ID or Access JWT via JWKS."""
+    """Validate an AWS Cognito User Pool OAuth 2.0 ACCESS token via JWKS.
+
+    API authorization requires `token_use="access"`, valid `RS256` signature,
+    exact `iss`, matching `client_id`, unexpired `exp`, and required scopes.
+    ID tokens (`token_use="id"`) are rejected at API boundaries and reserved for
+    client-side identity display only.
+    """
     if not token or token.count(".") != 2:
         raise LifeFormError(401, "UNAUTHORIZED", "Invalid authentication token.")
     jwks_url = settings.resolved_cognito_jwks_url
@@ -49,23 +56,30 @@ def verify_cognito_jwt(token: str, settings: Settings) -> AuthenticatedUser:
             options={"verify_aud": False},
         )
         token_use = payload.get("token_use")
-        if token_use == "id":
-            if payload.get("aud") != settings.cognito_app_client_id:
-                raise LifeFormError(401, "UNAUTHORIZED", "Cognito ID token audience mismatch.")
-        elif token_use == "access":
-            if payload.get("client_id") != settings.cognito_app_client_id:
-                raise LifeFormError(401, "UNAUTHORIZED", "Cognito access token client_id mismatch.")
-        else:
-            raise LifeFormError(401, "UNAUTHORIZED", "Unsupported Cognito token_use claim.")
+        if token_use != "access":
+            raise LifeFormError(
+                401,
+                "UNAUTHORIZED",
+                "API requests require a Cognito access token (token_use=access).",
+            )
+        if payload.get("client_id") != settings.cognito_app_client_id:
+            raise LifeFormError(401, "UNAUTHORIZED", "Cognito access token client_id mismatch.")
+
+        raw_scope = str(payload.get("scope", "") or "")
+        granted_scopes = tuple(s for s in raw_scope.split() if s)
+        required_scopes = [s for s in settings.cognito_required_scopes.split() if s]
+        if required_scopes and not all(req in granted_scopes for req in required_scopes):
+            raise LifeFormError(403, "FORBIDDEN", "Cognito access token lacks required OAuth scopes.")
 
         sub = payload.get("sub")
         if not sub:
             raise LifeFormError(401, "UNAUTHORIZED", "Cognito token missing subject claim.")
         return AuthenticatedUser(
             user_id=str(sub),
-            email=payload.get("email"),
+            email=None,
             role="authenticated",
             provider="cognito",
+            scopes=granted_scopes,
         )
     except LifeFormError:
         raise
