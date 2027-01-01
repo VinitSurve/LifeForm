@@ -154,3 +154,46 @@ def test_sliding_window_rate_limiter_enforces_429_and_retry_after():
         assert after_window is True
     finally:
         rate_limiter.reset()
+
+
+def test_rate_limit_ignores_spoofed_xff_and_forged_auth_rotation(monkeypatch, caplog):
+    from app import main as main_mod
+    from app.core.rate_limit import rate_limiter
+
+    rate_limiter.reset()
+    test_settings = Settings(
+        require_auth=True,
+        rate_limit_enabled=True,
+        rate_limit_default_rpm=2,
+        rate_limit_sensitive_rpm=2,
+    )
+    monkeypatch.setattr(main_mod, "get_settings", lambda: test_settings)
+
+    caplog.set_level("INFO", logger="lifeform.http")
+    client = TestClient(create_app())
+    try:
+        # Rotate forged Bearer tokens & spoofed X-Forwarded-For on every request from same socket IP
+        r1 = client.get(
+            "/api/v1/account/profile",
+            headers={"Authorization": "Bearer fake-token-1", "X-Forwarded-For": "1.1.1.1"},
+        )
+        r2 = client.get(
+            "/api/v1/account/profile",
+            headers={"Authorization": "Bearer fake-token-2", "X-Forwarded-For": "2.2.2.2"},
+        )
+        r3 = client.get(
+            "/api/v1/account/profile",
+            headers={"Authorization": "Bearer fake-token-3", "X-Forwarded-For": "3.3.3.3"},
+        )
+        assert r1.status_code == 401
+        assert r2.status_code == 401
+        assert r3.status_code == 429
+        assert r3.json()["error_code"] == "RATE_LIMITED"
+        assert int(r3.headers["retry-after"]) >= 1
+
+        # Structured log must use route template cleanly and never echo Authorization tokens
+        joined_logs = "\n".join(caplog.messages)
+        assert "fake-token-" not in joined_logs
+        assert "/account/profile" in joined_logs
+    finally:
+        rate_limiter.reset()

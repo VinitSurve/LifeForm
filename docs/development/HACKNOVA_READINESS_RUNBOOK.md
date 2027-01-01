@@ -35,7 +35,16 @@ curl -s https://w2vbkddscan2yatte6bozvvihi0ugnqc.lambda-url.ap-south-1.on.aws/ap
 
 ---
 
-## 3. Monitoring & Error Visibility (`$0.00`)
+## 3. Verified Security, Continuity & Backup Recovery Status
+
+- **Live Lambda Hardening (`lifeform-api`):** `FunctionURLAllowInvoke` enforces `"Bool": {"lambda:InvokedViaFunctionUrl": "true"}` (verified `implicitDeny` when `false`, HTTP `200` on Function URL); 30-day CloudWatch log retention active on both Lambda log groups (`$0.00`).
+- **Rate Limiting & Observability:** Sliding-window per-IP rate limiter (`rate_limit.py`) derives identity from `requestContext.http.sourceIp` / socket peer (never spoofable `X-Forwarded-For` leftmost hops or forged `Authorization` strings) and logs route templates (`route`) without query strings or PHI/PII.
+- **Chunked Encrypted Backup Recovery (`dynamodb_backup_storage.py`):** Verified generation-scoped multi-chunk persistence (`<= 280 KiB` chunks up to `5 MiB` total), full SHA-256 verification on reassembly, partial/interrupted chunk tolerance without corrupting prior valid manifests, and full orphan-chunk cascade deletion.
+- **Dependency Exception (`CVE-2026-137940`):** Confirmed via PyPI (`https://pypi.org/pypi/pillow/json`) that `13.0.0` remains the latest released version with `fix_versions: []`. Documented in `SECURITY_CI_POLICY.md` (`ImageMath` unused; `25 MP` `MAX_IMAGE_PIXELS` guard active).
+- **AWS Free Plan & Amplify Continuity Risk:** Account `821859831844` (created `2027-01-01`) runs on the **6-month AWS Free Plan** (`~2027-07-01` expiry — after HackNova Feb 6–7, 2027). Account requires explicit Paid-Plan review before `2027-06-15` to avoid suspension of Always-Free Lambda/DynamoDB/Cognito services; keep `lifeform-zero-cost-guard` (`$1.00/mo`) active.
+- **Google OAuth Pre-Demo Check:** Verify `https://ap-south-1o1zmqsmmv.auth.ap-south-1.amazoncognito.com/oauth2/idpresponse` is saved under Authorized Redirect URIs in Google Cloud Console before interactive stage login.
+
+## 4. Monitoring & Error Visibility (`$0.00`)
 
 - **API Logs (30-day retention, `$0` within 5 GB Always Free):**  
   `aws logs tail /aws/lambda/lifeform-api --region ap-south-1 --since 30m`
@@ -46,7 +55,7 @@ curl -s https://w2vbkddscan2yatte6bozvvihi0ugnqc.lambda-url.ap-south-1.on.aws/ap
 
 ---
 
-## 4. Instant Zero-Risk Rollback Procedures
+## 5. Instant Zero-Risk Rollback Procedures
 
 ### Rollback Web Frontend (Amplify Gen 3)
 ```bash

@@ -69,10 +69,17 @@ def create_app() -> FastAPI:
         t0 = time.monotonic()
 
         if settings.rate_limit_enabled and request.method != "OPTIONS" and not path.endswith("/health"):
-            forwarded = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
-            client_ip = forwarded or (request.client.host if request.client else "unknown")
-            auth_hdr = request.headers.get("Authorization", "")
-            caller_key = hashlib.sha256((auth_hdr if auth_hdr else client_ip).encode("utf-8")).hexdigest()[:16]
+            # Derive caller identity from authoritative AWS Lambda Function URL sourceIp or socket peer,
+            # never trusting spoofable X-Forwarded-For leftmost hops or unverified Authorization headers.
+            aws_event = request.scope.get("aws.event")
+            source_ip = ""
+            if isinstance(aws_event, dict):
+                source_ip = (
+                    aws_event.get("requestContext", {}).get("http", {}).get("sourceIp") or ""
+                ).strip()
+            if not source_ip:
+                source_ip = request.client.host if request.client else "unknown"
+            caller_key = hashlib.sha256(source_ip.encode("utf-8")).hexdigest()[:16]
             is_sensitive = any(
                 seg in path for seg in ("/extract-ocr", "/cloud/backup", "/ai/explain", "/simulator/", "/account/")
             )
@@ -96,12 +103,14 @@ def create_app() -> FastAPI:
         response = await call_next(request)
         _apply_security_headers(response, path, request_id)
         duration_ms = round((time.monotonic() - t0) * 1000.0, 2)
+        route_obj = request.scope.get("route")
+        route_template = getattr(route_obj, "path", None) or path
         request_logger.info(
             json.dumps(
                 {
                     "event": "http_request",
                     "method": request.method,
-                    "path": path,
+                    "route": route_template,
                     "status_code": response.status_code,
                     "duration_ms": duration_ms,
                     "request_id": request_id,

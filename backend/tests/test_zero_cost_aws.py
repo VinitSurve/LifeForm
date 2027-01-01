@@ -443,3 +443,46 @@ def test_dynamodb_backup_chunked_large_bundle_roundtrips_and_deletes(monkeypatch
     # Delete removes manifest and every chunk item cleanly
     dynamodb_backup_storage.delete_dynamodb_encrypted_backup(settings, uid, "large_vault_2027")
     assert fake_table.items == {}
+
+
+def test_dynamodb_partial_chunk_upload_preserves_prior_backup_and_cleans_orphans(monkeypatch):
+    fake_table = _FakeDynamoTable(("user_id", "backup_id"), "lifeform-encrypted-backups")
+    monkeypatch.setattr(dynamodb_backup_storage, "_get_table", lambda _s: (fake_table, "lifeform-encrypted-backups"))
+    settings = Settings(
+        storage_provider="dynamodb_encrypted_backup",
+        dynamodb_backup_table="lifeform-encrypted-backups",
+    )
+    uid = "11111111-1111-1111-1111-111111111111"
+
+    v1_envelope = json.dumps(
+        {
+            "format": "LIFEFORM_ENCRYPTED_BACKUP_V1",
+            "cipher": "AES-256-GCM",
+            "kdf": "PBKDF2-SHA256-250000",
+            "salt": [1, 2, 3],
+            "iv": [4, 5, 6],
+            "ciphertext": [10] * 120_000,
+        }
+    ).encode("utf-8")
+    dynamodb_backup_storage.put_encrypted_backup_blob(settings, uid, "resilient_vault1", v1_envelope)
+
+    # Simulate interrupted generation-2 chunk write where 1 chunk lands before batch crash
+    fake_table.put_item(
+        Item={
+            "user_id": uid,
+            "backup_id": "resilient_vault1#CHUNK#deadbeef1234#0000",
+            "chunk_of": "resilient_vault1",
+            "chunk_generation": "deadbeef1234",
+            "chunk_index": 0,
+            "chunk_data": "{incomplete",
+        }
+    )
+
+    # Existing valid generation-1 backup still restores uncorrupted & listing still excludes orphan chunk
+    assert dynamodb_backup_storage.get_encrypted_backup_blob(settings, uid, "resilient_vault1").encode("utf-8") == v1_envelope
+    listed = dynamodb_backup_storage.list_dynamodb_encrypted_backups(settings, uid)
+    assert [i["backup_id"] for i in listed] == ["resilient_vault1"]
+
+    # Deleting backup removes manifest, v1 chunks, AND orphaned generation chunks
+    dynamodb_backup_storage.delete_dynamodb_encrypted_backup(settings, uid, "resilient_vault1")
+    assert fake_table.items == {}

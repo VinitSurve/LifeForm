@@ -53,17 +53,20 @@ jobs:
 
   analyze-swift:
     name: CodeQL (swift iOS Package)
-    runs-on: macos-latest
+    runs-on: macos-14
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Pre-resolve SwiftPM Graph Before Tracer Starts
+        working-directory: apps/ios
+        run: swift package resolve
       - uses: github/codeql-action/init@107d1bed955603d0450c957e04541fd3660ec063 # v3
         with:
           languages: swift
           build-mode: manual
       - name: Build SwiftPM Core & Verify Targets for CodeQL
         working-directory: apps/ios
-        run: swift build --target LifeFormCoreVerify
+        run: swift build --disable-sandbox --target LifeFormCoreVerify
       - uses: github/codeql-action/analyze@107d1bed955603d0450c957e04541fd3660ec063 # v3
         with:
           category: "/language:swift"

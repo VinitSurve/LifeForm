@@ -1,9 +1,13 @@
 """Always-Free Amazon DynamoDB encrypted vault backup storage adapter.
 
-Supports both compact single-item encrypted envelopes (<= 280 KiB) and transparent
-multi-item chunked envelopes (up to 5 MiB) inside the permanent 25 GB Always-Free DynamoDB tier.
-Plaintext medical payloads are strictly rejected; only `LIFEFORM_ENCRYPTED_BACKUP_V1`
-(PBKDF2-SHA256 + AES-256-GCM) ciphertext verified by SHA-256 digest is persisted.
+Supports both compact single-item encrypted envelopes (<= 280 KiB) and atomic
+generation-scoped multi-item chunked envelopes (up to 5 MiB) inside the permanent
+25 GB Always-Free DynamoDB tier:
+- New multi-chunk uploads write to `{backup_id}#CHUNK#{generation_id}#{idx:04d}` before
+  updating the manifest item `{backup_id}`, so partial/interrupted uploads never corrupt
+  an existing backup.
+- Plaintext medical payloads are strictly rejected; only `LIFEFORM_ENCRYPTED_BACKUP_V1`
+  (PBKDF2-SHA256 + AES-256-GCM) ciphertext verified by SHA-256 digest is persisted.
 """
 
 from __future__ import annotations
@@ -13,6 +17,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from typing import Any
+from uuid import uuid4
 
 import boto3
 from boto3.dynamodb.conditions import Key
@@ -56,6 +61,12 @@ def _validate_backup_id(backup_id: str) -> str:
             "backup_id must be 8-64 alphanumeric, underscore, or hyphen characters.",
         )
     return cleaned
+
+
+def _chunk_sk(backup_id: str, generation_id: str | None, idx: int) -> str:
+    if generation_id:
+        return f"{backup_id}#CHUNK#{generation_id}#{idx:04d}"
+    return f"{backup_id}#CHUNK#{idx:04d}"
 
 
 def _emit_redacted_audit(
@@ -128,12 +139,18 @@ def validate_dynamodb_presign_request(
     }
 
 
-def _delete_backup_chunks(table, safe_user: str, safe_backup: str, chunk_count: int) -> None:
+def _delete_backup_chunks(
+    table,
+    safe_user: str,
+    safe_backup: str,
+    chunk_count: int,
+    generation_id: str | None = None,
+) -> None:
     if chunk_count <= 0:
         return
     with table.batch_writer() as batch:
         for idx in range(chunk_count):
-            batch.delete_item(Key={"user_id": safe_user, "backup_id": f"{safe_backup}#CHUNK#{idx:04d}"})
+            batch.delete_item(Key={"user_id": safe_user, "backup_id": _chunk_sk(safe_backup, generation_id, idx)})
 
 
 def put_encrypted_backup_blob(
@@ -180,6 +197,7 @@ def put_encrypted_backup_blob(
 
     prev_item = table.get_item(Key={"user_id": safe_user, "backup_id": safe_backup}).get("Item")
     prev_chunks = int(prev_item.get("chunk_count", 0)) if prev_item else 0
+    prev_gen = str(prev_item.get("chunk_generation") or "") if prev_item else ""
 
     if len(raw_text) <= CHUNK_SIZE_CHARS:
         table.put_item(
@@ -189,41 +207,46 @@ def put_encrypted_backup_blob(
                 "object_key": object_key,
                 "envelope_json": raw_text,
                 "chunk_count": 0,
+                "chunk_generation": "",
                 "size_bytes": len(raw_bytes),
                 "sha256_b64": actual_sha_b64,
                 "updated_at": now,
             }
         )
         if prev_chunks > 0:
-            _delete_backup_chunks(table, safe_user, safe_backup, prev_chunks)
+            _delete_backup_chunks(table, safe_user, safe_backup, prev_chunks, prev_gen or None)
+        chunk_count = 0
     else:
+        generation_id = uuid4().hex[:12]
         chunks = [raw_text[i : i + CHUNK_SIZE_CHARS] for i in range(0, len(raw_text), CHUNK_SIZE_CHARS)]
         with table.batch_writer() as batch:
             for idx, chunk_str in enumerate(chunks):
                 batch.put_item(
                     Item={
                         "user_id": safe_user,
-                        "backup_id": f"{safe_backup}#CHUNK#{idx:04d}",
+                        "backup_id": _chunk_sk(safe_backup, generation_id, idx),
                         "chunk_of": safe_backup,
+                        "chunk_generation": generation_id,
                         "chunk_index": idx,
                         "chunk_data": chunk_str,
                     }
                 )
+        # Commit manifest only after all generation-scoped chunks succeed
         table.put_item(
             Item={
                 "user_id": safe_user,
                 "backup_id": safe_backup,
                 "object_key": object_key,
                 "chunk_count": len(chunks),
+                "chunk_generation": generation_id,
                 "size_bytes": len(raw_bytes),
                 "sha256_b64": actual_sha_b64,
                 "updated_at": now,
             }
         )
-        if prev_chunks > len(chunks):
-            with table.batch_writer() as batch:
-                for idx in range(len(chunks), prev_chunks):
-                    batch.delete_item(Key={"user_id": safe_user, "backup_id": f"{safe_backup}#CHUNK#{idx:04d}"})
+        if prev_chunks > 0:
+            _delete_backup_chunks(table, safe_user, safe_backup, prev_chunks, prev_gen or None)
+        chunk_count = len(chunks)
 
     _emit_redacted_audit(settings, "ObjectCreated:Put", safe_user, safe_backup, len(raw_bytes), actual_sha_b64)
     return {
@@ -232,7 +255,7 @@ def put_encrypted_backup_blob(
         "backup_id": safe_backup,
         "size_bytes": len(raw_bytes),
         "sha256_b64": actual_sha_b64,
-        "chunk_count": 0 if len(raw_text) <= CHUNK_SIZE_CHARS else (len(raw_text) + CHUNK_SIZE_CHARS - 1) // CHUNK_SIZE_CHARS,
+        "chunk_count": chunk_count,
     }
 
 
@@ -246,16 +269,19 @@ def get_encrypted_backup_blob(settings: Settings, user_id: str, backup_id: str) 
 
     chunk_count = int(item.get("chunk_count", 0))
     if chunk_count > 0:
+        gen = str(item.get("chunk_generation") or "") or None
         parts: list[str] = []
         for idx in range(chunk_count):
-            c_item = table.get_item(Key={"user_id": safe_user, "backup_id": f"{safe_backup}#CHUNK#{idx:04d}"}).get("Item")
+            c_item = table.get_item(
+                Key={"user_id": safe_user, "backup_id": _chunk_sk(safe_backup, gen, idx)}
+            ).get("Item")
             if not c_item or "chunk_data" not in c_item:
-                raise LifeFormError(500, "INTERNAL_ERROR", "Encrypted backup chunk integrity check failed.")
+                raise LifeFormError(422, "BACKUP_INCOMPLETE", "Encrypted backup chunks are incomplete or damaged.")
             parts.append(str(c_item["chunk_data"]))
         assembled = "".join(parts)
         actual_sha = base64.b64encode(hashlib.sha256(assembled.encode("utf-8")).digest()).decode("ascii")
         if item.get("sha256_b64") and actual_sha != str(item["sha256_b64"]):
-            raise LifeFormError(500, "INTERNAL_ERROR", "Encrypted backup digest verification failed.")
+            raise LifeFormError(422, "BACKUP_CORRUPTED", "Encrypted backup digest verification failed.")
         return assembled
 
     if not item.get("envelope_json"):
@@ -266,12 +292,21 @@ def get_encrypted_backup_blob(settings: Settings, user_id: str, backup_id: str) 
 def list_dynamodb_encrypted_backups(settings: Settings, user_id: str) -> list[dict[str, Any]]:
     safe_user = sanitize_user_prefix(user_id)
     table, _ = _get_table(settings)
-    res = table.query(
-        KeyConditionExpression=Key("user_id").eq(safe_user),
-        ProjectionExpression="backup_id, object_key, size_bytes, updated_at, sha256_b64, chunk_of",
-    )
+    all_items: list[dict[str, Any]] = []
+    query_kwargs: dict[str, Any] = {
+        "KeyConditionExpression": Key("user_id").eq(safe_user),
+        "ProjectionExpression": "backup_id, object_key, size_bytes, updated_at, sha256_b64, chunk_of",
+    }
+    while True:
+        res = table.query(**query_kwargs)
+        all_items.extend(res.get("Items", []))
+        last_key = res.get("LastEvaluatedKey")
+        if not last_key:
+            break
+        query_kwargs["ExclusiveStartKey"] = last_key
+
     manifests = [
-        item for item in res.get("Items", [])
+        item for item in all_items
         if not item.get("chunk_of") and "#" not in str(item.get("backup_id", ""))
     ]
     items = sorted(manifests, key=lambda i: str(i.get("updated_at", "")), reverse=True)
@@ -292,8 +327,28 @@ def delete_dynamodb_encrypted_backup(settings: Settings, user_id: str, backup_id
     safe_backup = _validate_backup_id(backup_id)
     table, table_name = _get_table(settings)
     existing = table.get_item(Key={"user_id": safe_user, "backup_id": safe_backup}).get("Item")
-    if existing and int(existing.get("chunk_count", 0)) > 0:
-        _delete_backup_chunks(table, safe_user, safe_backup, int(existing.get("chunk_count", 0)))
+
+    # Query and delete ALL chunk records belonging to any generation of backup_id
+    chunk_prefix = f"{safe_backup}#CHUNK#"
+    chunk_keys: list[dict[str, str]] = []
+    query_kwargs: dict[str, Any] = {
+        "KeyConditionExpression": Key("user_id").eq(safe_user) & Key("backup_id").begins_with(chunk_prefix),
+        "ProjectionExpression": "user_id, backup_id",
+    }
+    while True:
+        res = table.query(**query_kwargs)
+        for item in res.get("Items", []):
+            chunk_keys.append({"user_id": str(item["user_id"]), "backup_id": str(item["backup_id"])})
+        last_key = res.get("LastEvaluatedKey")
+        if not last_key:
+            break
+        query_kwargs["ExclusiveStartKey"] = last_key
+
+    if chunk_keys:
+        with table.batch_writer() as batch:
+            for k in chunk_keys:
+                batch.delete_item(Key=k)
+
     table.delete_item(Key={"user_id": safe_user, "backup_id": safe_backup})
     if existing:
         _emit_redacted_audit(
