@@ -21,6 +21,7 @@ export interface SyncProfilePayload {
   personalGoals: string;
   consentLocalAnalytics: boolean;
   consentAiExplanations: boolean;
+  consentCloudSync: boolean;
 }
 
 export type PendingSyncOp =

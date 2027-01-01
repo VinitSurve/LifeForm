@@ -255,6 +255,16 @@ export const ProfilePage: React.FC = () => {
             />
             <span>Consent to grounded educational AI explanations (never diagnoses)</span>
           </label>
+          <label className="flex items-center gap-2.5 text-xs">
+            <input
+              type="checkbox"
+              checked={profile.consentCloudSync}
+              onChange={(e) => updateProfile({ consentCloudSync: e.target.checked })}
+            />
+            <span>
+              Consent to optional de-identified cloud metadata sync (Amazon RDS; excludes PDFs &amp; raw notes)
+            </span>
+          </label>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">

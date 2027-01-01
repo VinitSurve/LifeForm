@@ -22,6 +22,7 @@ export interface UserProfile {
   personalGoals: string;
   consentLocalAnalytics: boolean;
   consentAiExplanations: boolean;
+  consentCloudSync: boolean;
 }
 
 export interface HealthDocumentRecord {
@@ -74,6 +75,7 @@ const DEFAULT_PROFILE: UserProfile = {
   personalGoals: "",
   consentLocalAnalytics: true,
   consentAiExplanations: true,
+  consentCloudSync: false,
 };
 
 interface LifeFormState {
@@ -149,20 +151,31 @@ export const useLifeFormStore = create<LifeFormState>((set, get) => ({
 
   syncWithRemote: async () => {
     const state = get();
-    if (!state.session) return;
+    if (!state.session || !state.profile.consentCloudSync) return;
+    if (state.syncStatus === "syncing") return;
     if (!state.isOnline) {
       set({ syncStatus: "offline" });
       return;
     }
-    if (state.pendingSyncQueue.length === 0) {
+    const snapshot = state.pendingSyncQueue;
+    if (snapshot.length === 0) {
       set({ syncStatus: "synced", syncError: null });
       return;
     }
+    const snapshotRefs = new Map(snapshot.map((op) => [op.opKey, op]));
     set({ syncStatus: "syncing", syncError: null });
-    const res = await flushPendingSyncQueue(state.pendingSyncQueue, state.session.access_token);
+    const res = await flushPendingSyncQueue(snapshot, state.session.access_token);
+
+    // Preserve any concurrent local edits added or updated while flushPendingSyncQueue was awaiting network
+    const concurrentEdits = get().pendingSyncQueue.filter((item) => snapshotRefs.get(item.opKey) !== item);
+    let mergedRemaining = res.remaining.slice();
+    for (const op of concurrentEdits) {
+      mergedRemaining = enqueueDeduplicatedSyncOp(mergedRemaining, op);
+    }
+
     set({
-      pendingSyncQueue: res.remaining,
-      syncStatus: res.errorMessage ? "error" : "synced",
+      pendingSyncQueue: mergedRemaining,
+      syncStatus: res.errorMessage ? "error" : mergedRemaining.length > 0 ? "idle" : "synced",
       syncError: res.errorMessage,
     });
     await persistVault(get());
@@ -170,18 +183,21 @@ export const useLifeFormStore = create<LifeFormState>((set, get) => ({
 
   pullRemoteMetadata: async () => {
     const state = get();
-    if (!state.session || !state.isOnline) return;
+    if (!state.session || !state.isOnline || !state.profile.consentCloudSync) return;
     set({ syncStatus: "syncing", syncError: null });
     try {
       const [remoteProfile, remoteObs] = await Promise.all([
         fetchRemoteProfileSnapshot(state.session.access_token),
         fetchRemoteObservationsSnapshot(state.session.access_token),
       ]);
-      set((s) => ({
-        profile: remoteProfile ? { ...s.profile, ...remoteProfile } : s.profile,
-        measurements: mergeMeasurementsDeduplicated(s.measurements, remoteObs),
-        syncStatus: s.pendingSyncQueue.length > 0 ? "idle" : "synced",
-      }));
+      set((s) => {
+        const hasUnsyncedProfile = s.pendingSyncQueue.some((op) => op.kind === "profile");
+        return {
+          profile: remoteProfile && !hasUnsyncedProfile ? { ...s.profile, ...remoteProfile } : s.profile,
+          measurements: mergeMeasurementsDeduplicated(s.measurements, remoteObs),
+          syncStatus: s.pendingSyncQueue.length > 0 ? "idle" : "synced",
+        };
+      });
       await persistVault(get());
     } catch (err) {
       set({
@@ -225,15 +241,19 @@ export const useLifeFormStore = create<LifeFormState>((set, get) => ({
       const nextProfile = { ...s.profile, ...patch };
       return {
         profile: nextProfile,
-        pendingSyncQueue: enqueueDeduplicatedSyncOp(s.pendingSyncQueue, {
-          opKey: "profile",
-          kind: "profile",
-          payload: nextProfile,
-        }),
+        pendingSyncQueue: nextProfile.consentCloudSync
+          ? enqueueDeduplicatedSyncOp(s.pendingSyncQueue, {
+              opKey: "profile",
+              kind: "profile",
+              payload: nextProfile,
+            })
+          : [],
+        syncStatus: nextProfile.consentCloudSync ? s.syncStatus : "idle",
+        syncError: nextProfile.consentCloudSync ? s.syncError : null,
       };
     });
     await persistVault(get());
-    if (get().session && get().isOnline) {
+    if (get().session && get().isOnline && get().profile.consentCloudSync) {
       await get().syncWithRemote();
     }
   },
@@ -248,7 +268,19 @@ export const useLifeFormStore = create<LifeFormState>((set, get) => ({
       summary: `Recorded via ${m.source}`,
       verificationStatus: m.verification_status,
     };
+    const sanitizedSourceLabel =
+      m.verification_status === "user_verified"
+        ? "Verified Measurement"
+        : m.verification_status === "device_imported"
+          ? "Device Import"
+          : "Manual Measurement";
     set((s) => {
+      if (!s.profile.consentCloudSync) {
+        return {
+          measurements: [...s.measurements, m],
+          timeline: [event, ...s.timeline],
+        };
+      }
       let queue = enqueueDeduplicatedSyncOp(s.pendingSyncQueue, {
         opKey: `obs:${m.id}`,
         kind: "observation",
@@ -264,7 +296,7 @@ export const useLifeFormStore = create<LifeFormState>((set, get) => ({
         kind: "timeline_entry",
         clientEntryId: event.id,
         entryCategory: event.category,
-        sourceLabel: event.source,
+        sourceLabel: sanitizedSourceLabel,
         verificationStatus: event.verificationStatus,
         occurredAt: event.occurredAt,
       });
@@ -275,7 +307,7 @@ export const useLifeFormStore = create<LifeFormState>((set, get) => ({
       };
     });
     await persistVault(get());
-    if (get().session && get().isOnline) {
+    if (get().session && get().isOnline && get().profile.consentCloudSync) {
       await get().syncWithRemote();
     }
   },
@@ -291,6 +323,12 @@ export const useLifeFormStore = create<LifeFormState>((set, get) => ({
       verificationStatus: doc.extractedItems.some((i) => !i.verified) ? "unverified_ocr" : "user_verified",
     };
     set((s) => {
+      if (!s.profile.consentCloudSync) {
+        return {
+          documents: [doc, ...s.documents],
+          timeline: [event, ...s.timeline],
+        };
+      }
       let queue = enqueueDeduplicatedSyncOp(s.pendingSyncQueue, {
         opKey: `rec:${doc.id}`,
         kind: "record_metadata",
@@ -315,7 +353,7 @@ export const useLifeFormStore = create<LifeFormState>((set, get) => ({
       };
     });
     await persistVault(get());
-    if (get().session && get().isOnline) {
+    if (get().session && get().isOnline && get().profile.consentCloudSync) {
       await get().syncWithRemote();
     }
   },
@@ -374,18 +412,20 @@ export const useLifeFormStore = create<LifeFormState>((set, get) => ({
     };
     set((s) => ({
       timeline: [evt, ...s.timeline],
-      pendingSyncQueue: enqueueDeduplicatedSyncOp(s.pendingSyncQueue, {
-        opKey: `tl:${evt.id}`,
-        kind: "timeline_entry",
-        clientEntryId: evt.id,
-        entryCategory: evt.category,
-        sourceLabel: evt.source,
-        verificationStatus: evt.verificationStatus,
-        occurredAt: evt.occurredAt,
-      }),
+      pendingSyncQueue: s.profile.consentCloudSync
+        ? enqueueDeduplicatedSyncOp(s.pendingSyncQueue, {
+            opKey: `tl:${evt.id}`,
+            kind: "timeline_entry",
+            clientEntryId: evt.id,
+            entryCategory: evt.category,
+            sourceLabel: "Personal Note Metadata",
+            verificationStatus: evt.verificationStatus,
+            occurredAt: evt.occurredAt,
+          })
+        : s.pendingSyncQueue,
     }));
     await persistVault(get());
-    if (get().session && get().isOnline) {
+    if (get().session && get().isOnline && get().profile.consentCloudSync) {
       await get().syncWithRemote();
     }
   },

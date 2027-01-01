@@ -6,6 +6,7 @@ import {
   pushSyncOperation,
   type PendingSyncOp,
 } from "../src/lib/accountSync";
+import { useLifeFormStore } from "../src/store/useLifeFormStore";
 
 describe("Offline-first PostgreSQL metadata sync, dedup & conflict handling", () => {
   it("deduplicates offline edits before reconnection flush", () => {
@@ -24,6 +25,7 @@ describe("Offline-first PostgreSQL metadata sync, dedup & conflict handling", ()
         personalGoals: "",
         consentLocalAnalytics: true,
         consentAiExplanations: true,
+        consentCloudSync: true,
       },
     });
     q = enqueueDeduplicatedSyncOp(q, {
@@ -40,6 +42,7 @@ describe("Offline-first PostgreSQL metadata sync, dedup & conflict handling", ()
         personalGoals: "",
         consentLocalAnalytics: true,
         consentAiExplanations: true,
+        consentCloudSync: true,
       },
     });
     expect(q).toHaveLength(1);
@@ -145,5 +148,35 @@ describe("Offline-first PostgreSQL metadata sync, dedup & conflict handling", ()
     );
     expect(merged).toHaveLength(2);
     expect(merged.find((m) => m.id === "m-1")?.value).toBe(74);
+  });
+
+  it("blocks cloud queueing without explicit consentCloudSync and scrubs filenames", async () => {
+    await useLifeFormStore.getState().clearAllLocalData();
+    await useLifeFormStore.getState().addMeasurement({
+      id: "m-local-only",
+      metric_type: "heart_rate_bpm",
+      value: 70,
+      unit: "bpm",
+      recorded_at: "2027-01-01T08:00:00Z",
+      source: "PrivateReport_2027.pdf (p.1)",
+      verification_status: "user_verified",
+    });
+    // Without consentCloudSync, pendingSyncQueue stays empty
+    expect(useLifeFormStore.getState().pendingSyncQueue).toHaveLength(0);
+
+    // Enable consent offline -> new measurement queues sanitized sourceLabel (never PDF filename)
+    await useLifeFormStore.getState().updateProfile({ consentCloudSync: true });
+    await useLifeFormStore.getState().addMeasurement({
+      id: "m-consented",
+      metric_type: "heart_rate_bpm",
+      value: 75,
+      unit: "bpm",
+      recorded_at: "2027-01-01T09:00:00Z",
+      source: "SecretClinicalLab.pdf (p.2)",
+      verification_status: "user_verified",
+    });
+    const serialized = JSON.stringify(useLifeFormStore.getState().pendingSyncQueue);
+    expect(serialized).not.toContain("SecretClinicalLab.pdf");
+    expect(serialized).toContain("Verified Measurement");
   });
 });
