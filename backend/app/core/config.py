@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     cognito_user_pool_id: str = ""
     cognito_app_client_id: str = ""
     cognito_jwks_url: str = ""
-    cognito_required_scopes: str = "openid"
+    cognito_required_scopes: str = "openid|aws.cognito.signin.user.admin"
     require_auth: bool = True
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     ai_provider: str = "local_grounded"

@@ -67,8 +67,12 @@ def verify_cognito_jwt(token: str, settings: Settings) -> AuthenticatedUser:
 
         raw_scope = str(payload.get("scope", "") or "")
         granted_scopes = tuple(s for s in raw_scope.split() if s)
-        required_scopes = [s for s in settings.cognito_required_scopes.split() if s]
-        if required_scopes and not all(req in granted_scopes for req in required_scopes):
+        required_groups = [
+            [alt.strip() for alt in req.split("|") if alt.strip()]
+            for req in settings.cognito_required_scopes.split()
+            if req.strip()
+        ]
+        if required_groups and not all(any(alt in granted_scopes for alt in group) for group in required_groups):
             raise LifeFormError(403, "FORBIDDEN", "Cognito access token lacks required OAuth scopes.")
 
         sub = payload.get("sub")

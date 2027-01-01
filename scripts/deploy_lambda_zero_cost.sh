@@ -90,12 +90,34 @@ else
   aws lambda wait function-active-v2 --function-name "${API_FN}" --region "${REGION}"
 fi
 
-ENV_VARS="Variables={AUTH_PROVIDER=cognito,COGNITO_REGION=${REGION},COGNITO_USER_POOL_ID=${COGNITO_USER_POOL_ID:-ap-south-1_O1zMQSmmV},COGNITO_APP_CLIENT_ID=${COGNITO_APP_CLIENT_ID:-4kuibp41d3pn7enca22j0ioebu},COGNITO_REQUIRED_SCOPES=openid,REQUIRE_AUTH=true,CORS_ORIGINS=\"https://lifeform.amplify.app,http://localhost:5173\",AI_PROVIDER=local_grounded,OCR_ENGINE=tesseract,STORAGE_PROVIDER=dynamodb_encrypted_backup,DYNAMODB_ACCOUNT_TABLE=lifeform-account-data,DYNAMODB_BACKUP_TABLE=lifeform-encrypted-backups,DB_BACKEND=dynamodb,BACKUP_AUDIT_LAMBDA_NAME=${AUDIT_FN},CLOUDFRONT_ANATOMY_DOMAIN=https://lifeform.amplify.app}"
+ENV_JSON=$(python3 - <<PY
+import json
+print(json.dumps({
+    "Variables": {
+        "AUTH_PROVIDER": "cognito",
+        "COGNITO_REGION": "${REGION}",
+        "COGNITO_USER_POOL_ID": "${COGNITO_USER_POOL_ID:-ap-south-1_O1zMQSmmV}",
+        "COGNITO_APP_CLIENT_ID": "${COGNITO_APP_CLIENT_ID:-4kuibp41d3pn7enca22j0ioebu}",
+        "COGNITO_REQUIRED_SCOPES": "openid|aws.cognito.signin.user.admin",
+        "REQUIRE_AUTH": "true",
+        "CORS_ORIGINS": "https://lifeform.amplify.app,http://localhost:5173",
+        "AI_PROVIDER": "local_grounded",
+        "OCR_ENGINE": "tesseract",
+        "STORAGE_PROVIDER": "dynamodb_encrypted_backup",
+        "DYNAMODB_ACCOUNT_TABLE": "lifeform-account-data",
+        "DYNAMODB_BACKUP_TABLE": "lifeform-encrypted-backups",
+        "DB_BACKEND": "dynamodb",
+        "BACKUP_AUDIT_LAMBDA_NAME": "${AUDIT_FN}",
+        "CLOUDFRONT_ANATOMY_DOMAIN": "https://lifeform.amplify.app",
+    }
+}))
+PY
+)
 
 aws lambda update-function-configuration \
   --region "${REGION}" \
   --function-name "${API_FN}" \
-  --environment "${ENV_VARS}" \
+  --environment "${ENV_JSON}" \
   --no-cli-pager >/dev/null
 aws lambda wait function-updated-v2 --function-name "${API_FN}" --region "${REGION}"
 

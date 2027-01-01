@@ -371,3 +371,31 @@ def test_cloud_backup_direct_endpoints_with_auth_override(monkeypatch):
     get_res = client.get("/api/v1/cloud/backup/object/vault_2027010112")
     assert get_res.status_code == 200
     assert get_res.content == envelope
+
+
+def test_cognito_scope_supports_pkce_openid_and_srp_admin(monkeypatch):
+    import time as _time
+    import jwt as _jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from app.core import auth as _auth
+
+    priv = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    monkeypatch.setattr(_auth, "_jwks_client", lambda _u: SimpleNamespace(get_signing_key_from_jwt=lambda _t: SimpleNamespace(key=priv.public_key())))
+    settings = Settings(cognito_region="ap-south-1", cognito_user_pool_id="ap-south-1_TestPool1", cognito_app_client_id="client1")
+    now = int(_time.time())
+    for scope_val in ("openid email profile", "aws.cognito.signin.user.admin"):
+        tok = _jwt.encode(
+            {"sub": "11111111-1111-1111-1111-111111111111", "token_use": "access", "client_id": "client1", "scope": scope_val, "iss": settings.resolved_cognito_issuer, "iat": now, "exp": now + 300},
+            priv,
+            algorithm="RS256",
+        )
+        assert _auth.verify_cognito_jwt(tok, settings).user_id == "11111111-1111-1111-1111-111111111111"
+
+    bad_tok = _jwt.encode(
+        {"sub": "11111111-1111-1111-1111-111111111111", "token_use": "access", "client_id": "client1", "scope": "unrecognized", "iss": settings.resolved_cognito_issuer, "iat": now, "exp": now + 300},
+        priv,
+        algorithm="RS256",
+    )
+    with pytest.raises(LifeFormError) as exc:
+        _auth.verify_cognito_jwt(bad_tok, settings)
+    assert exc.value.status_code == 403
