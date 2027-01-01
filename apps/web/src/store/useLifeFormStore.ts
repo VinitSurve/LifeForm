@@ -91,6 +91,7 @@ interface LifeFormState {
   verifyExtractedField: (docId: string, fieldId: string, correctedValue: number, correctedUnit: string) => Promise<void>;
   addTimelineNote: (title: string, summary: string, occurredAt: string) => Promise<void>;
   exportVaultSnapshot: () => VaultPayload;
+  restoreVaultSnapshot: (snapshot: VaultPayload) => Promise<void>;
   clearAllLocalData: () => Promise<void>;
 }
 
@@ -255,6 +256,16 @@ export const useLifeFormStore = create<LifeFormState>((set, get) => ({
       documents: s.documents,
       timeline: s.timeline,
     };
+  },
+
+  restoreVaultSnapshot: async (snapshot) => {
+    set({
+      profile: { ...DEFAULT_PROFILE, ...(snapshot.profile ?? {}) },
+      measurements: snapshot.measurements ?? [],
+      documents: snapshot.documents ?? [],
+      timeline: snapshot.timeline ?? [],
+    });
+    await persistVault(get());
   },
 
   clearAllLocalData: async () => {

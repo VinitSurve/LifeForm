@@ -145,3 +145,43 @@ export async function createEncryptedBackupBundle(payload: unknown, passphrase: 
     2
   );
 }
+
+export async function restoreEncryptedBackupBundle<T>(bundleJson: string, passphrase: string): Promise<T> {
+  if (passphrase.length < 8) {
+    throw new Error("Passphrase must be at least 8 characters.");
+  }
+  const parsed = JSON.parse(bundleJson) as {
+    format?: string;
+    salt?: number[];
+    iv?: number[];
+    ciphertext?: number[];
+  };
+  if (
+    parsed.format !== "LIFEFORM_ENCRYPTED_BACKUP_V1" ||
+    !Array.isArray(parsed.salt) ||
+    !Array.isArray(parsed.iv) ||
+    !Array.isArray(parsed.ciphertext)
+  ) {
+    throw new Error("Invalid LIFEFORM encrypted backup format.");
+  }
+  const salt = new Uint8Array(parsed.salt);
+  const iv = new Uint8Array(parsed.iv);
+  const ciphertext = new Uint8Array(parsed.ciphertext);
+
+  const keyMaterial = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(passphrase),
+    "PBKDF2",
+    false,
+    ["deriveKey"]
+  );
+  const derivedKey = await crypto.subtle.deriveKey(
+    { name: "PBKDF2", salt, iterations: 210_000, hash: "SHA-256" },
+    keyMaterial,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["decrypt"]
+  );
+  const decrypted = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, derivedKey, ciphertext);
+  return JSON.parse(new TextDecoder().decode(decrypted)) as T;
+}

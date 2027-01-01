@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { App } from "../src/App";
-import { createEncryptedBackupBundle } from "../src/lib/cryptoVault";
+import { createEncryptedBackupBundle, restoreEncryptedBackupBundle } from "../src/lib/cryptoVault";
 
 describe("LIFEFORM Web App navigation, simulator & backup crypto", () => {
   it("enters encrypted offline vault mode and runs What If? simulator", async () => {
@@ -19,11 +19,16 @@ describe("LIFEFORM Web App navigation, simulator & backup crypto", () => {
     expect(await screen.findByText(/Explicit Assumptions & Limits/i)).toBeInTheDocument();
   });
 
-  it("creates PBKDF2 + AES-GCM encrypted backup bundle", async () => {
-    const json = await createEncryptedBackupBundle({ sample: "synthetic" }, "strong-pass-123");
+  it("creates and restores PBKDF2 + AES-GCM encrypted backup bundle and rejects wrong passphrase", async () => {
+    const payload = { sample: "synthetic", count: 3 };
+    const json = await createEncryptedBackupBundle(payload, "strong-pass-123");
     const parsed = JSON.parse(json);
     expect(parsed.format).toBe("LIFEFORM_ENCRYPTED_BACKUP_V1");
     expect(parsed.cipher).toBe("AES-256-GCM");
     expect(Array.isArray(parsed.ciphertext)).toBe(true);
+
+    const restored = await restoreEncryptedBackupBundle<typeof payload>(json, "strong-pass-123");
+    expect(restored).toEqual(payload);
+    await expect(restoreEncryptedBackupBundle(json, "wrong-pass-999")).rejects.toThrow();
   });
 });

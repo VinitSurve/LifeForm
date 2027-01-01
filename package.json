@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "description": "LIFEFORM — Your Body. Your Data. Your Digital Future.",
-  "packageManager": "pnpm@12.9.1",
+  "packageManager": "pnpm@12.10.0",
   "scripts": {
     "web:dev": "pnpm --filter @lifeform/web dev",
     "web:build": "pnpm --filter @lifeform/web build",

@@ -1,10 +1,10 @@
 import React, { useState } from "react";
-import { Download, ShieldCheck, Trash2 } from "lucide-react";
-import { createEncryptedBackupBundle } from "../lib/cryptoVault";
+import { Download, ShieldCheck, Trash2, Upload } from "lucide-react";
+import { createEncryptedBackupBundle, restoreEncryptedBackupBundle } from "../lib/cryptoVault";
 import { useLifeFormStore } from "../store/useLifeFormStore";
 
 export const ProfilePage: React.FC = () => {
-  const { profile, updateProfile, exportVaultSnapshot, clearAllLocalData } = useLifeFormStore();
+  const { profile, updateProfile, exportVaultSnapshot, restoreVaultSnapshot, clearAllLocalData } = useLifeFormStore();
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [passphrase, setPassphrase] = useState("");
   const [backupStatus, setBackupStatus] = useState<string | null>(null);
@@ -30,6 +30,23 @@ export const ProfilePage: React.FC = () => {
       setPassphrase("");
     } catch (err) {
       setBackupStatus(err instanceof Error ? err.message : "Backup export failed.");
+    }
+  };
+
+  const handleRestoreBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBackupStatus(null);
+    try {
+      const text = await file.text();
+      const restored = await restoreEncryptedBackupBundle<ReturnType<typeof exportVaultSnapshot>>(text, passphrase);
+      await restoreVaultSnapshot(restored);
+      setBackupStatus("Encrypted backup decrypted and restored locally.");
+      setPassphrase("");
+    } catch (err) {
+      setBackupStatus(err instanceof Error ? err.message : "Failed to decrypt backup (check passphrase).");
+    } finally {
+      e.target.value = "";
     }
   };
 
@@ -180,6 +197,10 @@ export const ProfilePage: React.FC = () => {
           >
             <Download className="w-3.5 h-3.5" /> Export AES-GCM Backup
           </button>
+          <label className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[var(--lf-border)] text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
+            <Upload className="w-3.5 h-3.5" /> Restore Backup
+            <input type="file" accept=".json" onChange={handleRestoreBackup} className="hidden" />
+          </label>
           <button
             type="button"
             onClick={handleDeleteLocal}

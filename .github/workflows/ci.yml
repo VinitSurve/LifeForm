@@ -55,7 +55,7 @@ jobs:
         working-directory: apps/android
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: "temurin"
           java-version: "17"
@@ -71,5 +71,7 @@ jobs:
         working-directory: apps/ios
     steps:
       - uses: actions/checkout@v4
-      - name: Run Swift Tests
+      - name: Run Swift Core & PKCE Verification
+        run: swift run LifeFormCoreVerify
+      - name: Run Swift XCTest Suite
         run: swift test

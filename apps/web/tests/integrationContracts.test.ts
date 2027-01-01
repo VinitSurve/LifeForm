@@ -1,7 +1,6 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { runWhatIfApi } from "../src/lib/apiClient";
+import swCode from "../public/sw.js?raw";
 
 describe("API integration & security boundaries", () => {
   it("sends Bearer token to What If API and surfaces backend error messages", async () => {
@@ -26,8 +25,7 @@ describe("API integration & security boundaries", () => {
   });
 
   it("service worker explicitly bypasses /api/ and supabase.co so medical data is never cached", () => {
-    const sw = readFileSync(resolve(__dirname, "../public/sw.js"), "utf-8");
-    expect(sw).toContain('url.pathname.startsWith("/api/")');
-    expect(sw).toContain('url.hostname.includes("supabase.co")');
+    expect(swCode).toContain('url.pathname.startsWith("/api/")');
+    expect(swCode).toContain('url.hostname.includes("supabase.co")');
   });
 });
