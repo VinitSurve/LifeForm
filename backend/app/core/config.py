@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     database_url: str = ""
     db_pool_min_size: int = 1
     db_pool_max_size: int = 5
+    rate_limit_enabled: bool = True
+    rate_limit_default_rpm: int = 120
+    rate_limit_sensitive_rpm: int = 30
 
     @property
     def cors_origin_list(self) -> list[str]:

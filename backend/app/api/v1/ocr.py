@@ -1,5 +1,6 @@
 """Local OCR extraction endpoint with source, page & confidence traceability."""
 
+from pathlib import Path
 from fastapi import APIRouter, Depends, File, UploadFile
 
 from app.core.auth import AuthenticatedUser, get_current_user
@@ -18,7 +19,8 @@ async def extract_ocr_document(
     file: UploadFile = File(...),
     _user: AuthenticatedUser = Depends(get_current_user),
 ) -> OCRExtractionResponse:
-    filename = (file.filename or "upload").strip()
+    raw_name = (file.filename or "upload").replace("\\", "/")
+    filename = Path(raw_name).name.strip() or "upload"
     if not filename.lower().endswith(ALLOWED_EXTENSIONS):
         raise LifeFormError(
             400,

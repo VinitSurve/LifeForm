@@ -1,0 +1,95 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+version: 2
+language: "en-US"
+
+reviews:
+  profile: "assertive"
+  request_changes_workflow: false
+  high_level_summary: true
+  high_level_summary_placeholder: "@coderabbitai summary"
+  poem: false
+  collapse_walkthrough: false
+  sequence_diagrams: true
+  abort_on_close: true
+
+  auto_review:
+    enabled: true
+    auto_incremental_review: true
+    drafts: false
+    base_branches:
+      - main
+      - develop
+
+  # CodeRabbit NEVER auto-approves or auto-merges PRs; all merges require GitHub CI + human review.
+  path_filters:
+    - "apps/**"
+    - "backend/**"
+    - "packages/**"
+    - "infra/**"
+    - "scripts/**"
+    - ".github/**"
+    - "!**/*.lock"
+    - "!**/pnpm-lock.yaml"
+    - "!**/package-lock.json"
+    - "!**/dist/**"
+    - "!**/build/**"
+    - "!**/.venv/**"
+    - "!**/.gradle/**"
+    - "!**/.build/**"
+    - "!assets/anatomy/glb/**"
+    - "!assets/anatomy/staging/**"
+    - "!apps/web/public/anatomy/*.glb"
+    - "!**/*.pptx"
+    - "!**/*.pdf"
+    - "!**/__pycache__/**"
+
+  path_instructions:
+    - path: "backend/app/**/*.py"
+      instructions: |
+        Audit FastAPI backend changes strictly for health-tech security and clinical safety:
+        1. Authentication & Authorization: Verify Amazon Cognito JWT validation strictly requires `token_use="access"` (reject `id_token` at API boundaries), RS256 JWKS signature, exact `iss`, matching `client_id`, valid `exp`, and required scopes.
+        2. Access Control & IDOR: Every database read/write/delete must scope queries by the authenticated `user.user_id` (DynamoDB `pk = USER#<uid>` or SQL `WHERE user_id = %s`). Flag any IDOR or missing ownership check.
+        3. Data Isolation & Concurrency: Check `client_entry_id` idempotency and optimistic concurrency `expected_version` -> 409 CONFLICT for race conditions.
+        4. Cryptography & Backups: Ensure cloud backup routes strictly reject plaintext, validate `LIFEFORM_ENCRYPTED_BACKUP_V1`, `AES-256-GCM`, `PBKDF2-SHA256`, SHA-256 checksums, and enforce payload limits without logging keys, passphrases, or medical contents.
+        5. File Uploads & OCR: Check extension/size bounds (`15 MB` max), filename sanitization against path traversal, and DecompressionBomb guards.
+        6. SSRF, Injection & Headers: Flag dynamic URL fetching without validation, SQL string interpolation, leaking hostnames/secrets in errors, or missing `nosniff`/`no-store` security headers.
+        7. Medical Integrity: Confirm deterministic analytics and `What If?` simulations never fabricate lab readings, diagnoses, or AI-invented numbers.
+
+    - path: "backend/lambdas/**/*.py"
+      instructions: |
+        Verify Lambda handlers log ONLY hashed identifiers (`sha256` prefixes), event names, and byte counts. Flag any logging of raw `user_id`, filenames, health payloads, or S3/DynamoDB backup bodies. Confirm least-privilege permissions.
+
+    - path: "apps/web/**/*.{ts,tsx}"
+      instructions: |
+        Review React 19 + TypeScript code for:
+        1. Cognito OAuth 2.0 PKCE correctness: S256 challenge, constant-time CSRF `state` validation, single-use replay rejection, TTL expiry, refresh handling, `/oauth2/revoke` on logout, and strict use of `access_token` (never `id_token`) on API calls.
+        2. XSS & Secrets: Forbid `dangerouslySetInnerHTML`, unsanitized URL schemes, hardcoded credentials, client secrets, or service-role keys in frontend code (`VITE_*` must stay public).
+        3. Local-First Privacy: Medical PDFs/values must stay encrypted with Web Crypto AES-256-GCM inside IndexedDB; cloud sync requires explicit user consent and never uploads plaintext reports.
+        4. Anatomy & AI UX: Never label generic BodyParts3D geometry as patient-specific reconstruction without medical imaging; keep deterministic calculations distinct from AI explanations.
+
+    - path: "apps/web/public/sw.js"
+      instructions: |
+        Ensure the PWA Service Worker caches ONLY public shell assets and static icons. Flag immediately if `/api/`, Cognito auth endpoints, Lambda URLs, S3 URLs, or medical documents could ever enter Service Worker caches.
+
+    - path: "apps/android/**/*.kt"
+      instructions: |
+        Audit Android Kotlin/Compose code for OAuth 2.0 PKCE verification, Android Keystore key wrapping, deep-link validation (`lifeform://auth/callback`), Health Connect explicit user consent, and absence of hardcoded client secrets or logged PII/PHI.
+
+    - path: "apps/ios/**/*.swift"
+      instructions: |
+        Audit iOS Swift/SwiftUI code for OAuth 2.0 PKCE validation, Keychain token storage, CryptoKit AES-GCM vault security, HealthKit explicit consent boundaries, and absence of hardcoded client secrets or logged PHI.
+
+    - path: "infra/**"
+      instructions: |
+        Verify least-privilege IAM policies (no wildcard `Resource: "*"` or `Action: "*"` where scoped ARNs apply), strict GitHub OIDC trust conditions (`aud` + `sub`), HTTPS/encryption deny policies, PostgreSQL schema ownership constraints, and zero unintended paid/chargeable resources (no EC2/RDS/ECS/App Runner/NAT Gateway/ALB).
+
+    - path: "scripts/**"
+      instructions: |
+        Inspect deployment scripts for secret leaks, shell injection (`set -euo pipefail`, quoted variables), Lambda Function URL condition scoping, and compliance with the ₹0 Always-Free policy.
+
+    - path: ".github/**"
+      instructions: |
+        Verify minimal GitHub Actions `permissions` (read-only by default), third-party actions pinned to full 40-char commit SHAs, OIDC auth instead of long-lived keys, and redacted security scanner output (never print secrets in CI logs).
+
+chat:
+  auto_reply: true

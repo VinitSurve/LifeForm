@@ -3,9 +3,25 @@
 import io
 import re
 from uuid import uuid4
+import warnings
 
 from PIL import Image
 from pypdf import PdfReader
+
+# Guard against decompression-bomb image DoS attacks (caps image decoding strictly to 25 MP)
+MAX_IMAGE_PIXELS = 25_000_000
+Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
+
+
+def _open_safe_image(raw_bytes: bytes) -> Image.Image:
+    """Open an image and enforce the strict 25 MP dimension guard before RGB conversion."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", Image.DecompressionBombWarning)
+        img = Image.open(io.BytesIO(raw_bytes))
+        width, height = img.size
+        if width * height > MAX_IMAGE_PIXELS:
+            raise ValueError("Image exceeds 25 megapixel safety limit.")
+        return img.convert("RGB")
 
 try:
     import pytesseract
@@ -136,7 +152,7 @@ def extract_medical_document(filename: str, content_bytes: bytes) -> OCRExtracti
                 # Try embedded image OCR if PDF page has raster images
                 for img_obj in getattr(page, "images", []):
                     try:
-                        img = Image.open(io.BytesIO(img_obj.data))
+                        img = _open_safe_image(img_obj.data)
                         ocr_data = pytesseract.image_to_data(img, output_type=pytesseract.Output.DICT)
                         confs = [int(c) for c in ocr_data.get("conf", []) if str(c).lstrip("-").isdigit() and int(c) >= 0]
                         avg_conf = (sum(confs) / len(confs) / 100.0) if confs else 0.65
@@ -157,9 +173,9 @@ def extract_medical_document(filename: str, content_bytes: bytes) -> OCRExtracti
         )
 
     try:
-        img = Image.open(io.BytesIO(content_bytes)).convert("RGB")
+        img = _open_safe_image(content_bytes)
     except Exception as exc:
-        raise LifeFormError(400, "VALIDATION_ERROR", "Unsupported or corrupted image file.") from exc
+        raise LifeFormError(400, "VALIDATION_ERROR", "Unsupported, oversized (>25 MP), or corrupted image file.") from exc
 
     if pytesseract is None:
         return OCRExtractionResponse(
