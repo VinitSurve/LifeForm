@@ -28,7 +28,7 @@ jobs:
           python-version: "3.12"
 
       - name: Configure AWS Credentials via GitHub OIDC
-        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7c297b2c # v4
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           role-to-assume: arn:aws:iam::821859831844:role/lifeform-github-actions-deploy-role
           aws-region: ap-south-1
