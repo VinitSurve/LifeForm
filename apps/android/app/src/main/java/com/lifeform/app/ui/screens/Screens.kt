@@ -332,17 +332,23 @@ fun AnatomyScreen(state: AppUiState) {
                 val logged = linkedMetrics.filter { it.latest != null }
                 if (logged.isEmpty()) {
                     Text(
-                        "No linked readings logged yet in your encrypted vault.",
+                        "No linked readings logged yet in your encrypted vault. Systemic/lifestyle markers offer context only and do not directly measure an organ.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
                     logged.forEach { m ->
+                        val src = m.latest!!.source.ifBlank { "Recorded" }
                         Text(
-                            "${m.label}: ${m.latest!!.value} ${m.latest.unit} (${m.count} pt${if (m.count == 1) "" else "s"})",
+                            "${m.label}: ${m.latest.value} ${m.latest.unit} · $src (${m.count} pt${if (m.count == 1) "" else "s"})",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
+                    Text(
+                        "Systemic/lifestyle context only — does not directly measure or reconstruct organ geometry.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 Text(
                     activeSystem.attribution,

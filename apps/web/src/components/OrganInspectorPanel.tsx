@@ -93,7 +93,9 @@ export const OrganInspectorPanel: React.FC<OrganInspectorPanelProps> = ({
         <div className="flex flex-wrap gap-2 text-[10px] text-[var(--lf-text-muted)]">
           {organ.mesh_count ? (
             <span className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800/80">
-              {organ.mesh_count} source sub-mesh{organ.mesh_count === 1 ? "" : "es"}
+              {organ.mesh_count === 1
+                ? "1 source mesh"
+                : `Merged from ${organ.mesh_count} source sub-meshes`}
             </span>
           ) : null}
           {organ.face_count ? (
@@ -162,6 +164,11 @@ export const OrganInspectorPanel: React.FC<OrganInspectorPanelProps> = ({
                     </div>
                     <Sparkline values={history.map((h) => h.value)} />
                   </div>
+                  <p className="text-[10px] text-[var(--lf-text-muted)] leading-snug">
+                    {definition.relationshipKind === "direct_systemic"
+                      ? "Systemic measurement · context only, not an organ scan."
+                      : "Indirect systemic/lifestyle marker · does not directly measure this organ."}
+                  </p>
                 </div>
               );
             })}
@@ -183,10 +190,15 @@ export const OrganInspectorPanel: React.FC<OrganInspectorPanelProps> = ({
 
         {metricCtx.bmiContext && (
           <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-slate-900/60 border border-[var(--lf-border)] space-y-1">
-            <div className="flex items-center justify-between text-xs font-semibold">
-              <span>BMI Context (Ratio)</span>
-              <span className="tabular-nums">{metricCtx.bmiContext.bmi} kg/m²</span>
+            <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+              <span>BMI Context</span>
+              <span className="px-1.5 py-0.5 rounded-full text-[9px] font-semibold border bg-sky-500/12 text-sky-700 dark:text-sky-300 border-sky-500/25">
+                {metricCtx.bmiContext.dataOrigin === "measured_logs"
+                  ? "Calculated · Logs"
+                  : "Calculated · Profile Default"}
+              </span>
             </div>
+            <div className="text-sm font-bold tabular-nums">{metricCtx.bmiContext.bmi} kg/m²</div>
             <p className="text-[11px] text-[var(--lf-text-muted)]">{metricCtx.bmiContext.categoryContext}</p>
             <p className="text-[10px] text-[var(--lf-text-muted)] leading-snug">{metricCtx.bmiContext.limitations}</p>
           </div>

@@ -40,14 +40,39 @@ export const AnatomyPage: React.FC = () => {
   const [cameraPose, setCameraPose] = useState<CameraPose>(DEFAULT_CAMERA_POSE);
   const [poseVersion, setPoseVersion] = useState(0);
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
+  const [manifestError, setManifestError] = useState<string | null>(null);
+  const [useSameOriginAssets, setUseSameOriginAssets] = useState(false);
   const [aiResult, setAiResult] = useState<AIExplainResult | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`${resolveAnatomyManifestBaseUrl()}/manifest.json`, { signal: controller.signal })
-      .then((r) => r.json())
-      .then((data) => {
+    const primaryBase = resolveAnatomyManifestBaseUrl();
+
+    const loadManifest = async () => {
+      const tryFetch = async (base: string) => {
+        const res = await fetch(`${base}/manifest.json`, { signal: controller.signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      };
+
+      try {
+        const data = await tryFetch(primaryBase);
+        return { data, fellBack: false };
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError") throw err;
+        if (primaryBase !== "/anatomy") {
+          const data = await tryFetch("/anatomy");
+          return { data, fellBack: true };
+        }
+        throw err;
+      }
+    };
+
+    loadManifest()
+      .then(({ data, fellBack }) => {
+        setUseSameOriginAssets(fellBack);
+        setManifestError(null);
         const assets: SystemAsset[] = data.assets ?? [];
         setSystems(assets);
         const cardio = assets.find((a) => a.body_system === "cardiovascular") ?? assets[0] ?? null;
@@ -57,7 +82,10 @@ export const AnatomyPage: React.FC = () => {
         }
       })
       .catch((err) => {
-        if (err?.name !== "AbortError") setSystems([]);
+        if (err?.name !== "AbortError") {
+          setSystems([]);
+          setManifestError("Unable to load the 3D anatomy manifest. Check connectivity or refresh.");
+        }
       });
     return () => controller.abort();
   }, []);
@@ -103,12 +131,16 @@ export const AnatomyPage: React.FC = () => {
     setActiveRegion(presetId);
     setCameraPose(preset.pose);
     setPoseVersion((v) => v + 1);
-    setVisibleSystems((prev) => {
-      const next = { ...prev };
-      for (const sysName of preset.recommendedSystems) {
-        next[sysName] = true;
-      }
-      return next;
+    const focusSet = new Set(preset.recommendedSystems);
+    setVisibleSystems({
+      cardiovascular: focusSet.has("cardiovascular"),
+      respiratory: focusSet.has("respiratory"),
+      skeletal: focusSet.has("skeletal"),
+      digestive: focusSet.has("digestive"),
+      nervous: focusSet.has("nervous"),
+      urinary: focusSet.has("urinary"),
+      muscular: focusSet.has("muscular"),
+      reproductive: focusSet.has("reproductive"),
     });
   };
 
@@ -202,6 +234,15 @@ export const AnatomyPage: React.FC = () => {
         </div>
       </div>
 
+      {manifestError && (
+        <div
+          role="alert"
+          className="px-4 py-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 text-xs font-medium"
+        >
+          {manifestError}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* 3D Viewport + System Controls */}
         <div className="lg:col-span-8 space-y-4">
@@ -211,6 +252,8 @@ export const AnatomyPage: React.FC = () => {
             selectedSystem={selectedSystem}
             selectedOrgan={selectedOrgan}
             showLabels={showLabels}
+            hideHtmlLabels={mobileInspectorOpen}
+            useSameOrigin={useSameOriginAssets}
             layerOpacity={layerOpacity}
             xRayMode={xRayMode}
             theme={theme}
@@ -338,7 +381,7 @@ export const AnatomyPage: React.FC = () => {
       {/* Mobile Responsive Slide-Over Drawer for Organ Inspector */}
       {mobileInspectorOpen && selectedOrgan && selectedSystem && (
         <div
-          className="lg:hidden fixed inset-0 z-50 flex items-end bg-slate-950/45 backdrop-blur-xs"
+          className="lg:hidden fixed inset-0 z-[100] flex items-end bg-slate-950/50 backdrop-blur-xs"
           onClick={() => setMobileInspectorOpen(false)}
         >
           <div

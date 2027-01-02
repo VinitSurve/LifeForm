@@ -222,6 +222,34 @@ describe("Anatomy health metric mapping & OrganInspectorPanel UI", () => {
     const skelCtx = getMetricsForOrgan(skeletalSys, null, [], { heightCm: 175, weightKg: 70 });
     expect(skelCtx.entries).toHaveLength(0);
     expect(skelCtx.bmiContext?.bmi).toBeCloseTo(22.86, 2);
+    expect(skelCtx.bmiContext?.dataOrigin).toBe("profile_baseline");
+
+    const skelLoggedCtx = getMetricsForOrgan(
+      skeletalSys,
+      null,
+      [
+        {
+          id: "w1",
+          metric_type: "weight_kg",
+          value: 70,
+          unit: "kg",
+          recorded_at: "2027-01-03T08:00:00Z",
+          source: "manual",
+          verification_status: "manual_entry",
+        },
+        {
+          id: "h1",
+          metric_type: "height_cm",
+          value: 175,
+          unit: "cm",
+          recorded_at: "2027-01-03T08:00:00Z",
+          source: "manual",
+          verification_status: "manual_entry",
+        },
+      ],
+      { heightCm: null, weightKg: null }
+    );
+    expect(skelLoggedCtx.bmiContext?.dataOrigin).toBe("measured_logs");
 
     const reproSys: SystemAsset = { ...CARDIO_SYSTEM, body_system: "reproductive", organs: [] };
     const reproCtx = getMetricsForOrgan(reproSys, null, sampleMeasurements, { heightCm: 175, weightKg: 70 });
@@ -244,6 +272,7 @@ describe("Anatomy health metric mapping & OrganInspectorPanel UI", () => {
       </MemoryRouter>
     );
     expect(screen.getByText("Heart")).toBeInTheDocument();
+    expect(screen.getByText(/Merged from 83 source sub-meshes/i)).toBeInTheDocument();
     expect(screen.getByText(/Your Personal Measurements/i)).toBeInTheDocument();
     expect(screen.getByText(/Separate Overlay/i)).toBeInTheDocument();
     expect(screen.getByText(/No linked personal readings logged yet/i)).toBeInTheDocument();
@@ -268,5 +297,6 @@ describe("Anatomy health metric mapping & OrganInspectorPanel UI", () => {
     expect(screen.getByText("72")).toBeInTheDocument();
     expect(screen.getByText("Verified")).toBeInTheDocument();
     expect(screen.getByText(/increasing \(3 pts\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/context only, not an organ scan/i)).toBeInTheDocument();
   });
 });

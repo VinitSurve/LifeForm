@@ -17,11 +17,11 @@ import { useLifeFormStore } from "../store/useLifeFormStore";
 import { logoutCognitoSession } from "../lib/cognitoAuth";
 
 const NAV_ITEMS = [
-  { to: "/", label: "Overview", icon: Activity },
-  { to: "/anatomy", label: "3D Digital Twin", icon: Box },
-  { to: "/records", label: "Records & Timeline", icon: FileText },
-  { to: "/simulator", label: "What If? Lab", icon: FlaskConical },
-  { to: "/profile", label: "Profile & Privacy", icon: User },
+  { to: "/", label: "Overview", mobileLabel: "Overview", icon: Activity },
+  { to: "/anatomy", label: "3D Digital Twin", mobileLabel: "3D Twin", icon: Box },
+  { to: "/records", label: "Records & Timeline", mobileLabel: "Records", icon: FileText },
+  { to: "/simulator", label: "What If? Lab", mobileLabel: "What If?", icon: FlaskConical },
+  { to: "/profile", label: "Profile & Privacy", mobileLabel: "Profile", icon: User },
 ];
 
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -143,7 +143,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           className="md:hidden fixed bottom-0 inset-x-0 z-20 lf-glass border-t border-[var(--lf-border)] flex justify-around py-2"
           aria-label="Mobile navigation"
         >
-          {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+          {NAV_ITEMS.map(({ to, mobileLabel, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}
@@ -155,7 +155,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               }
             >
               <Icon className="w-4 h-4" />
-              <span>{label.split(" ")[0]}</span>
+              <span>{mobileLabel}</span>
             </NavLink>
           ))}
         </nav>

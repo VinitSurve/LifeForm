@@ -30,6 +30,7 @@ describe("API integration & security boundaries", () => {
     expect(swCode).toContain('host.endsWith(".amazoncognito.com")');
     expect(swCode).toContain('host === "amazonaws.com"');
     expect(swCode).toContain('host.endsWith(".amazonaws.com")');
+    expect(swCode).toContain('url.pathname.startsWith("/anatomy/")');
     expect(swCode).not.toContain("supabase");
   });
 });

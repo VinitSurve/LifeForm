@@ -71,11 +71,31 @@ export function buildCognitoLogoutUrl(config: CognitoPublicConfig): string {
   return `https://${config.hostedUiDomain}/logout?${params.toString()}`;
 }
 
+function shouldUseSameOriginAnatomy(cdnUrl: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const target = new URL(cdnUrl);
+    if (target.origin === window.location.origin) return true;
+    const isLocal =
+      window.location.hostname === "localhost" ||
+      window.location.hostname === "127.0.0.1";
+    const isAmplifyPreview = window.location.hostname.endsWith(".amplify.app");
+    // Amplify Hosting does not send cross-origin CORS headers on /anatomy/*.glb,
+    // and every deployment bundles public/anatomy/* locally for same-origin & offline use.
+    if ((isLocal || isAmplifyPreview) && target.hostname.endsWith(".amplify.app")) {
+      return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 export function resolveAnatomyManifestBaseUrl(
   env: Record<string, string | undefined> = import.meta.env
 ): string {
   const cdnUrl = (env.VITE_ANATOMY_CDN_URL || "").trim().replace(/\/+$/, "");
-  if (cdnUrl && cdnUrl.startsWith("https://")) {
+  if (cdnUrl && cdnUrl.startsWith("https://") && !shouldUseSameOriginAnatomy(cdnUrl)) {
     return cdnUrl.endsWith("/anatomy") ? cdnUrl : `${cdnUrl}/anatomy`;
   }
   return "/anatomy";
@@ -87,7 +107,7 @@ export function resolveAnatomyAssetUrl(
 ): string {
   const normalizedPath = assetPath.trim().startsWith("/") ? assetPath.trim() : `/${assetPath.trim()}`;
   const cdnUrl = (env.VITE_ANATOMY_CDN_URL || "").trim().replace(/\/+$/, "");
-  if (!cdnUrl || !cdnUrl.startsWith("https://")) {
+  if (!cdnUrl || !cdnUrl.startsWith("https://") || shouldUseSameOriginAnatomy(cdnUrl)) {
     return normalizedPath;
   }
   const cdnOrigin = cdnUrl.endsWith("/anatomy") ? cdnUrl.slice(0, -"/anatomy".length) : cdnUrl;

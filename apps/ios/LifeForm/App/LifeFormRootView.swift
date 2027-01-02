@@ -149,7 +149,7 @@ public struct LifeFormRootView: View {
                     .tabItem { Label("Overview", systemImage: "heart.text.square") }
 
                     NavigationStack {
-                        AnatomyTabView()
+                        AnatomyTabView(appState: appState)
                     }
                     .tabItem { Label("3D Twin", systemImage: "figure.stand") }
 
@@ -301,17 +301,67 @@ private struct OverviewTabView: View {
     }
 }
 
+private struct BundledOrganMeta: Decodable, Identifiable {
+    let fma_id: String
+    let node_name: String
+    let name: String
+    let description: String
+    var id: String { fma_id }
+}
+
+private struct BundledSystemMeta: Decodable, Identifiable {
+    let body_system: String
+    let description: String
+    let attribution: String
+    let web_public_path: String
+    let organs: [BundledOrganMeta]
+    var id: String { body_system }
+    var fileStem: String {
+        URL(fileURLWithPath: web_public_path).deletingPathExtension().lastPathComponent
+    }
+}
+
+private struct BundledManifest: Decodable {
+    let assets: [BundledSystemMeta]
+}
+
 private struct AnatomyTabView: View {
-    private let systems: [(label: String, file: String, summary: String)] = [
-        ("Cardiovascular", "cardiovascular", "Heart, aorta & great vessels (BodyParts3D · CC BY 4.0)."),
-        ("Respiratory", "respiratory", "Right/left lungs & trachea (BodyParts3D · CC BY 4.0)."),
-        ("Urinary", "urinary", "Kidneys, ureters & bladder (BodyParts3D · CC BY 4.0)."),
-    ]
+    @ObservedObject var appState: LifeFormAppState
     @State private var selectedIndex = 0
+    @State private var selectedOrganIndex = 0
+
+    private static let allowedStems: Set<String> = ["cardiovascular", "respiratory", "urinary"]
+
+    private static let bundledSystems: [BundledSystemMeta] = {
+        guard let url = Bundle.main.url(forResource: "manifest", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let decoded = try? JSONDecoder().decode(BundledManifest.self, from: data) else {
+            return []
+        }
+        return decoded.assets.filter { allowedStems.contains($0.fileStem) }
+    }()
+
+    private static func linkedMetricTypes(for system: String) -> [(type: String, label: String)] {
+        switch system {
+        case "cardiovascular":
+            return [("heart_rate_bpm", "Heart Rate"), ("systolic_mmhg", "Systolic BP"), ("diastolic_mmhg", "Diastolic BP")]
+        case "respiratory":
+            return [("daily_steps", "Daily Steps"), ("heart_rate_bpm", "Heart Rate")]
+        case "urinary":
+            return [("systolic_mmhg", "Systolic BP"), ("diastolic_mmhg", "Diastolic BP")]
+        default:
+            return []
+        }
+    }
 
     var body: some View {
-        let active = systems[selectedIndex]
-        let glbData = Bundle.main.url(forResource: active.file, withExtension: "glb")
+        let systems = Self.bundledSystems
+        let safeSysIdx = min(selectedIndex, max(0, systems.count - 1))
+        let active = systems.isEmpty ? nil : systems[safeSysIdx]
+        let activeOrgans = active?.organs ?? []
+        let safeOrgIdx = min(selectedOrganIndex, max(0, activeOrgans.count - 1))
+        let activeOrgan = activeOrgans.isEmpty ? nil : activeOrgans[safeOrgIdx]
+        let glbData = active.flatMap { Bundle.main.url(forResource: $0.fileStem, withExtension: "glb") }
             .flatMap { try? Data(contentsOf: $0) }
 
         ScrollView {
@@ -320,18 +370,78 @@ private struct AnatomyTabView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
 
-                Picker("Body System", selection: $selectedIndex) {
-                    ForEach(systems.indices, id: \.self) { idx in
-                        Text(systems[idx].label).tag(idx)
+                if let active {
+                    Picker("Body System", selection: $selectedIndex) {
+                        ForEach(systems.indices, id: \.self) { idx in
+                            Text(systems[idx].body_system.capitalized).tag(idx)
+                        }
                     }
-                }
-                .pickerStyle(.segmented)
+                    .pickerStyle(.segmented)
+                    .onChange(of: selectedIndex) { _, _ in
+                        selectedOrganIndex = 0
+                    }
 
-                AnatomySceneKitView(
-                    systemTitle: active.label,
-                    organSummary: active.summary,
-                    glbData: glbData
-                )
+                    if !activeOrgans.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(activeOrgans.indices, id: \.self) { idx in
+                                    let organ = activeOrgans[idx]
+                                    Button(organ.name) {
+                                        selectedOrganIndex = idx
+                                    }
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(
+                                        Capsule().fill(idx == safeOrgIdx ? LifeFormDesign.brandBlue : Color.secondary.opacity(0.14))
+                                    )
+                                    .foregroundStyle(idx == safeOrgIdx ? .white : .primary)
+                                }
+                            }
+                        }
+                    }
+
+                    AnatomySceneKitView(
+                        systemTitle: active.body_system.capitalized,
+                        organSummary: activeOrgan?.description ?? active.description,
+                        glbData: glbData,
+                        assetKey: active.fileStem,
+                        selectedFmaId: activeOrgan?.fma_id,
+                        selectedNodeName: activeOrgan?.node_name
+                    )
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Personal Measurements (Separate Overlay)")
+                            .font(.subheadline.weight(.semibold))
+                        let linked = Self.linkedMetricTypes(for: active.body_system)
+                        let matched = linked.compactMap { def -> (String, MeasurementPoint)? in
+                            guard let latest = appState.vault.measurements
+                                .filter({ $0.metricType == def.type })
+                                .sorted(by: { $0.recordedAtIso < $1.recordedAtIso })
+                                .last else { return nil }
+                            return (def.label, latest)
+                        }
+                        if matched.isEmpty {
+                            Text("No linked personal readings logged yet. Systemic markers offer context only and do not directly measure this organ.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(matched, id: \.0) { label, pt in
+                                LabeledContent(label, value: "\(String(format: "%.1f", pt.value)) \(pt.unit)")
+                                    .font(.caption)
+                            }
+                        }
+                        Text(active.attribution)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(Color.secondary.opacity(0.08)))
+                } else {
+                    Text("Bundled 3D manifest could not be loaded from app resources.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
             .padding()
         }

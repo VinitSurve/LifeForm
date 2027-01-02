@@ -13,6 +13,7 @@ export interface LinkedMetricDefinition {
   metric_type: MetricType;
   label: string;
   clinicalContext: string;
+  relationshipKind: "direct_systemic" | "indirect_context";
 }
 
 export interface LinkedMetricEntry {
@@ -21,10 +22,14 @@ export interface LinkedMetricEntry {
   history: { value: number; recorded_at: string }[];
 }
 
+export interface BmiOverlayContext extends BMIResult {
+  dataOrigin: "measured_logs" | "profile_baseline";
+}
+
 export interface OrganMetricContext {
   entries: LinkedMetricEntry[];
   missingDefinitions: LinkedMetricDefinition[];
-  bmiContext: BMIResult | null;
+  bmiContext: BmiOverlayContext | null;
   scopeNote: string;
 }
 
@@ -32,52 +37,62 @@ const METRIC_DEFS: Record<MetricType, LinkedMetricDefinition> = {
   heart_rate_bpm: {
     metric_type: "heart_rate_bpm",
     label: "Heart Rate",
-    clinicalContext: "Resting/logged pulse rate (bpm) related to cardiac workload.",
+    clinicalContext: "Resting/logged pulse rate (bpm) related to systemic cardiac workload.",
+    relationshipKind: "direct_systemic",
   },
   systolic_mmhg: {
     metric_type: "systolic_mmhg",
     label: "Systolic Blood Pressure",
-    clinicalContext: "Peak arterial pressure during ventricular contraction (mmHg).",
+    clinicalContext: "Peak arterial pressure during ventricular contraction (mmHg) — systemic measure.",
+    relationshipKind: "direct_systemic",
   },
   diastolic_mmhg: {
     metric_type: "diastolic_mmhg",
     label: "Diastolic Blood Pressure",
-    clinicalContext: "Baseline arterial pressure between heartbeats (mmHg).",
+    clinicalContext: "Baseline arterial pressure between heartbeats (mmHg) — systemic measure.",
+    relationshipKind: "direct_systemic",
   },
   total_cholesterol_mg_dl: {
     metric_type: "total_cholesterol_mg_dl",
     label: "Total Cholesterol",
-    clinicalContext: "Serum lipid marker linked to vascular and hepatobiliary context (mg/dL).",
+    clinicalContext: "Serum lipid marker — systemic vascular/metabolic context, not an organ scan.",
+    relationshipKind: "indirect_context",
   },
   fasting_glucose_mg_dl: {
     metric_type: "fasting_glucose_mg_dl",
     label: "Fasting Blood Glucose",
-    clinicalContext: "Baseline blood sugar level regulated by pancreatic insulin signaling (mg/dL).",
+    clinicalContext: "Baseline blood sugar marker — reflects systemic regulation, not organ imaging.",
+    relationshipKind: "indirect_context",
   },
   hba1c_pct: {
     metric_type: "hba1c_pct",
     label: "HbA1c",
-    clinicalContext: "Estimated 2–3 month average glycemic exposure (%).",
+    clinicalContext: "Calculated 2–3 month average glycemic estimate (%) from blood lab test.",
+    relationshipKind: "indirect_context",
   },
   weight_kg: {
     metric_type: "weight_kg",
     label: "Body Weight",
-    clinicalContext: "Longitudinal body mass measurement (kg).",
+    clinicalContext: "Longitudinal whole-body mass measurement (kg).",
+    relationshipKind: "indirect_context",
   },
   height_cm: {
     metric_type: "height_cm",
     label: "Height",
-    clinicalContext: "Standing height used for general BMI context (cm).",
+    clinicalContext: "Standing height used for calculated BMI ratio (cm).",
+    relationshipKind: "indirect_context",
   },
   daily_steps: {
     metric_type: "daily_steps",
     label: "Daily Steps",
-    clinicalContext: "Daily ambulatory movement linked to musculoskeletal & cardiorespiratory activity.",
+    clinicalContext: "Lifestyle activity count linked indirectly to musculoskeletal & cardiorespiratory health.",
+    relationshipKind: "indirect_context",
   },
   sleep_hours: {
     metric_type: "sleep_hours",
     label: "Sleep Duration",
-    clinicalContext: "Daily restorative sleep duration relevant to nervous system recovery (h).",
+    clinicalContext: "Lifestyle recovery duration — general autonomic context, not neuroimaging.",
+    relationshipKind: "indirect_context",
   },
 };
 
@@ -163,10 +178,18 @@ export function getMetricsForOrgan(
     entries.push({ definition: def, summary, history });
   }
 
-  const latestWeight = summaryMap.get("weight_kg")?.latest_value ?? profile.weightKg;
-  const latestHeight = summaryMap.get("height_cm")?.latest_value ?? profile.heightCm;
+  const weightSummary = summaryMap.get("weight_kg");
+  const heightSummary = summaryMap.get("height_cm");
+  const latestWeight = weightSummary?.latest_value ?? profile.weightKg;
+  const latestHeight = heightSummary?.latest_value ?? profile.heightCm;
   const includeBmi = system.body_system === "skeletal" || system.body_system === "muscular";
-  const bmiContext = includeBmi ? computeBmiLocal(latestHeight, latestWeight) : null;
+  const rawBmi = includeBmi ? computeBmiLocal(latestHeight, latestWeight) : null;
+  const bmiContext: BmiOverlayContext | null = rawBmi
+    ? {
+        ...rawBmi,
+        dataOrigin: weightSummary && heightSummary ? "measured_logs" : "profile_baseline",
+      }
+    : null;
 
   return {
     entries,
