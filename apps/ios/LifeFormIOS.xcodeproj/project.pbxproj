@@ -10,12 +10,20 @@
 		AA0001010000000000000001 /* LifeFormIOSHostApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0002010000000000000001 /* LifeFormIOSHostApp.swift */; };
 		AA0001020000000000000001 /* LifeFormCore in Frameworks */ = {isa = PBXBuildFile; productRef = AA0005010000000000000001 /* LifeFormCore */; };
 		AA0001030000000000000001 /* LifeFormApp in Frameworks */ = {isa = PBXBuildFile; productRef = AA0005020000000000000001 /* LifeFormApp */; };
+		AA0001040000000000000001 /* cardiovascular.glb in Resources */ = {isa = PBXBuildFile; fileRef = AA0002040000000000000001 /* cardiovascular.glb */; };
+		AA0001050000000000000001 /* respiratory.glb in Resources */ = {isa = PBXBuildFile; fileRef = AA0002050000000000000001 /* respiratory.glb */; };
+		AA0001060000000000000001 /* urinary.glb in Resources */ = {isa = PBXBuildFile; fileRef = AA0002060000000000000001 /* urinary.glb */; };
+		AA0001070000000000000001 /* manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = AA0002070000000000000001 /* manifest.json */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		AA0002010000000000000001 /* LifeFormIOSHostApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LifeFormIOSHostApp.swift; sourceTree = "<group>"; };
 		AA0002020000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		AA0002030000000000000001 /* LifeFormIOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LifeFormIOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA0002040000000000000001 /* cardiovascular.glb */ = {isa = PBXFileReference; lastKnownFileType = file; path = cardiovascular.glb; sourceTree = "<group>"; };
+		AA0002050000000000000001 /* respiratory.glb */ = {isa = PBXFileReference; lastKnownFileType = file; path = respiratory.glb; sourceTree = "<group>"; };
+		AA0002060000000000000001 /* urinary.glb */ = {isa = PBXFileReference; lastKnownFileType = file; path = urinary.glb; sourceTree = "<group>"; };
+		AA0002070000000000000001 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -44,8 +52,20 @@
 			children = (
 				AA0002010000000000000001 /* LifeFormIOSHostApp.swift */,
 				AA0002020000000000000001 /* Info.plist */,
+				AA0004040000000000000001 /* Resources */,
 			);
 			path = LifeFormIOS;
+			sourceTree = "<group>";
+		};
+		AA0004040000000000000001 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				AA0002040000000000000001 /* cardiovascular.glb */,
+				AA0002050000000000000001 /* respiratory.glb */,
+				AA0002060000000000000001 /* urinary.glb */,
+				AA0002070000000000000001 /* manifest.json */,
+			);
+			path = Resources;
 			sourceTree = "<group>";
 		};
 		AA0004030000000000000001 /* Products */ = {
@@ -65,6 +85,7 @@
 			buildPhases = (
 				AA0007010000000000000001 /* Sources */,
 				AA0003010000000000000001 /* Frameworks */,
+				AA0007020000000000000001 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -110,6 +131,20 @@
 		};
 /* End PBXProject section */
 
+/* Begin PBXResourcesBuildPhase section */
+		AA0007020000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA0001040000000000000001 /* cardiovascular.glb in Resources */,
+				AA0001050000000000000001 /* respiratory.glb in Resources */,
+				AA0001060000000000000001 /* urinary.glb in Resources */,
+				AA0001070000000000000001 /* manifest.json in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		AA0007010000000000000001 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -123,7 +158,7 @@
 
 /* Begin XCBuildConfiguration section */
 		AA0008110000000000000001 /* Debug */ = {
-			isa = PBXBuildConfiguration;
+			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
@@ -137,7 +172,7 @@
 			name = Debug;
 		};
 		AA0008120000000000000001 /* Release */ = {
-			isa = PBXBuildConfiguration;
+			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
@@ -151,7 +186,7 @@
 			name = Release;
 		};
 		AA0008210000000000000001 /* Debug */ = {
-			isa = PBXBuildConfiguration;
+			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGNING_ALLOWED = NO;
 				CODE_SIGN_STYLE = Automatic;
@@ -174,7 +209,7 @@
 			name = Debug;
 		};
 		AA0008220000000000000001 /* Release */ = {
-			isa = PBXBuildConfiguration;
+			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGNING_ALLOWED = NO;
 				CODE_SIGN_STYLE = Automatic;
@@ -200,7 +235,7 @@
 
 /* Begin XCConfigurationList section */
 		AA0008010000000000000001 /* Build configuration list for PBXProject "LifeFormIOS" */ = {
-			isa = PBXConfigurationList;
+			isa = XCConfigurationList;
 			buildConfigurations = (
 				AA0008110000000000000001 /* Debug */,
 				AA0008120000000000000001 /* Release */,
@@ -209,7 +244,7 @@
 			defaultConfigurationName = Debug;
 		};
 		AA0008020000000000000001 /* Build configuration list for PBXNativeTarget "LifeFormIOS" */ = {
-			isa = PBXConfigurationList;
+			isa = XCConfigurationList;
 			buildConfigurations = (
 				AA0008210000000000000001 /* Debug */,
 				AA0008220000000000000001 /* Release */,
@@ -221,19 +256,19 @@
 
 /* Begin XCLocalSwiftPackageReference section */
 		AA0009510000000000000001 /* XCLocalSwiftPackageReference "." */ = {
-			isa = PBXLocalSwiftPackageReference;
+			isa = XCLocalSwiftPackageReference;
 			relativePath = .;
 		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
 		AA0005010000000000000001 /* LifeFormCore */ = {
-			isa = PBXPackageProductDependency;
+			isa = XCSwiftPackageProductDependency;
 			package = AA0009510000000000000001 /* XCLocalSwiftPackageReference "." */;
 			productName = LifeFormCore;
 		};
 		AA0005020000000000000001 /* LifeFormApp */ = {
-			isa = PBXPackageProductDependency;
+			isa = XCSwiftPackageProductDependency;
 			package = AA0009510000000000000001 /* XCLocalSwiftPackageReference "." */;
 			productName = LifeFormApp;
 		};

@@ -87,7 +87,7 @@ private fun MainScaffold(viewModel: LifeFormViewModel) {
             modifier = Modifier.padding(padding),
         ) {
             composable("overview") { OverviewScreen(state = state, viewModel = viewModel) }
-            composable("anatomy") { AnatomyScreen() }
+            composable("anatomy") { AnatomyScreen(state = state) }
             composable("records") { RecordsScreen(state = state, viewModel = viewModel) }
             composable("simulator") { SimulatorScreen() }
             composable("profile") { ProfileScreen(state = state, viewModel = viewModel) }

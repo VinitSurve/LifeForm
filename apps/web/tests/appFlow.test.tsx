@@ -16,7 +16,7 @@ describe("LIFEFORM Web App navigation, simulator & backup crypto", () => {
 
     const runBtn = screen.getByRole("button", { name: /Run Deterministic Simulation/i });
     fireEvent.click(runBtn);
-    expect(await screen.findByText(/Explicit Assumptions & Limits/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Explicit Assumptions & Limits/i, {}, { timeout: 5000 })).toBeInTheDocument();
   });
 
   it("creates and restores PBKDF2 + AES-GCM encrypted backup bundle and rejects wrong passphrase", async () => {

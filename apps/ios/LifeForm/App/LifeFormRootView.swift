@@ -302,15 +302,35 @@ private struct OverviewTabView: View {
 }
 
 private struct AnatomyTabView: View {
+    private let systems: [(label: String, file: String, summary: String)] = [
+        ("Cardiovascular", "cardiovascular", "Heart, aorta & great vessels (BodyParts3D · CC BY 4.0)."),
+        ("Respiratory", "respiratory", "Right/left lungs & trachea (BodyParts3D · CC BY 4.0)."),
+        ("Urinary", "urinary", "Kidneys, ureters & bladder (BodyParts3D · CC BY 4.0)."),
+    ]
+    @State private var selectedIndex = 0
+
     var body: some View {
+        let active = systems[selectedIndex]
+        let glbData = Bundle.main.url(forResource: active.file, withExtension: "glb")
+            .flatMap { try? Data(contentsOf: $0) }
+
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Generic CC BY 4.0 anatomical reference (BodyParts3D). Does not reconstruct patient-specific internal anatomy.")
+                Text("Generic CC BY 4.0 anatomical reference (BodyParts3D). 3 of 8 systems bundled on iOS to keep app size compact; does not reconstruct patient-specific internal anatomy.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+
+                Picker("Body System", selection: $selectedIndex) {
+                    ForEach(systems.indices, id: \.self) { idx in
+                        Text(systems[idx].label).tag(idx)
+                    }
+                }
+                .pickerStyle(.segmented)
+
                 AnatomySceneKitView(
-                    systemTitle: "Cardiovascular Reference",
-                    organSummary: "Heart & systemic arteries rendered via native SceneKit with orbit gesture support."
+                    systemTitle: active.label,
+                    organSummary: active.summary,
+                    glbData: glbData
                 )
             }
             .padding()

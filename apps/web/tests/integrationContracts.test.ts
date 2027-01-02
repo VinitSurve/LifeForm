@@ -26,8 +26,10 @@ describe("API integration & security boundaries", () => {
 
   it("service worker bypasses /api/, Cognito, and S3 endpoints without Supabase references", () => {
     expect(swCode).toContain('url.pathname.startsWith("/api/")');
-    expect(swCode).toContain('url.hostname.includes("amazoncognito.com")');
-    expect(swCode).toContain('url.hostname.includes("amazonaws.com")');
+    expect(swCode).toContain('host === "amazoncognito.com"');
+    expect(swCode).toContain('host.endsWith(".amazoncognito.com")');
+    expect(swCode).toContain('host === "amazonaws.com"');
+    expect(swCode).toContain('host.endsWith(".amazonaws.com")');
     expect(swCode).not.toContain("supabase");
   });
 });
