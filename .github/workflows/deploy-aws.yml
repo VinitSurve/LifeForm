@@ -8,6 +8,7 @@ on:
       - "packages/contracts/**"
       - "assets/anatomy/manifest.json"
       - "scripts/deploy_lambda_zero_cost.sh"
+      - "scripts/reconcile_lambda_permissions.py"
       - ".github/workflows/deploy-aws.yml"
   workflow_dispatch:
 
@@ -27,10 +28,65 @@ jobs:
           python-version: "3.12"
 
       - name: Configure AWS Credentials via GitHub OIDC
-        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7c297b2c # v4
         with:
           role-to-assume: arn:aws:iam::821859831844:role/lifeform-github-actions-deploy-role
           aws-region: ap-south-1
 
+      - name: Verify AWS OIDC Authentication
+        run: aws sts get-caller-identity --output json
+
+      - name: Inspect Existing Lambda Resource Policy & Configuration
+        run: |
+          aws lambda get-function-configuration \
+            --region ap-south-1 \
+            --function-name lifeform-api \
+            --query '{FunctionName:FunctionName,LastModified:LastModified,CodeSha256:CodeSha256,RevisionId:RevisionId,LastUpdateStatus:LastUpdateStatus}' \
+            --output json
+          aws lambda get-policy \
+            --region ap-south-1 \
+            --function-name lifeform-api \
+            --output json
+
       - name: Build and Deploy Always-Free Lambdas
         run: bash scripts/deploy_lambda_zero_cost.sh
+
+      - name: Verify Deployed Lambdas, Policy & Live Production Endpoints
+        run: |
+          set -euo pipefail
+          for fn in lifeform-api lifeform-backup-audit; do
+            echo "=== Configuration: ${fn} ==="
+            aws lambda get-function-configuration \
+              --region ap-south-1 \
+              --function-name "${fn}" \
+              --query '{FunctionName:FunctionName,Runtime:Runtime,MemorySize:MemorySize,Timeout:Timeout,LastModified:LastModified,CodeSha256:CodeSha256,Version:Version,State:State,LastUpdateStatus:LastUpdateStatus}' \
+              --output json
+            aws lambda list-versions-by-function \
+              --region ap-south-1 \
+              --function-name "${fn}" \
+              --max-items 5 \
+              --query 'Versions[].{Version:Version,LastModified:LastModified,CodeSha256:CodeSha256}' \
+              --output json
+          done
+
+          python3 scripts/reconcile_lambda_permissions.py \
+            --function-name lifeform-api \
+            --region ap-south-1 \
+            --account-id 821859831844 \
+            --verify-only
+
+          aws lambda invoke \
+            --region ap-south-1 \
+            --function-name lifeform-backup-audit \
+            --cli-binary-format raw-in-base64-out \
+            --payload '{"action":"health_check"}' \
+            /tmp/audit_health.json >/dev/null
+          cat /tmp/audit_health.json
+          grep -q '"statusCode": 200' /tmp/audit_health.json
+          grep -q 'lifeform-backup-audit' /tmp/audit_health.json
+
+          FUNCTION_URL="$(aws lambda get-function-url-config --region ap-south-1 --function-name lifeform-api --query FunctionUrl --output text)"
+          curl -fsS "${FUNCTION_URL%/}/api/v1/health" | tee /tmp/api_health.json
+          echo ""
+          curl -fsS "${FUNCTION_URL%/}/api/v1/cloud/status" >/dev/null
+          grep -q '"status":"ok"' /tmp/api_health.json

@@ -129,39 +129,10 @@ if ! aws lambda get-function-url-config --region "${REGION}" --function-name "${
     --no-cli-pager >/dev/null
 fi
 
-if ! aws lambda get-policy --region "${REGION}" --function-name "${API_FN}" --query Policy --output text 2>/dev/null | grep -q '"FunctionURLAllowPublicAccess"'; then
-  aws lambda add-permission \
-    --region "${REGION}" \
-    --function-name "${API_FN}" \
-    --statement-id FunctionURLAllowPublicAccess \
-    --action lambda:InvokeFunctionUrl \
-    --principal "*" \
-    --function-url-auth-type NONE \
-    --no-cli-pager >/dev/null
-fi
-
-# Reconcile FunctionURLAllowInvoke so upgrades replace any prior unconditioned statement cleanly
-REMOVE_ERR=""
-if ! REMOVE_ERR="$(aws lambda remove-permission \
-  --region "${REGION}" \
+python3 "${ROOT_DIR}/scripts/reconcile_lambda_permissions.py" \
   --function-name "${API_FN}" \
-  --statement-id FunctionURLAllowInvoke \
-  --no-cli-pager 2>&1)"; then
-  if ! echo "${REMOVE_ERR}" | grep -q "ResourceNotFoundException"; then
-    echo "Failed to remove existing FunctionURLAllowInvoke statement: ${REMOVE_ERR}" >&2
-    exit 1
-  fi
-fi
-
-# Enforce lambda:InvokedViaFunctionUrl=true so external callers cannot invoke Lambda directly outside Function URLs
-aws lambda add-permission \
   --region "${REGION}" \
-  --function-name "${API_FN}" \
-  --statement-id FunctionURLAllowInvoke \
-  --action lambda:InvokeFunction \
-  --principal "*" \
-  --invoked-via-function-url \
-  --no-cli-pager >/dev/null
+  --account-id "${ACCOUNT_ID}"
 
 for lg in "/aws/lambda/${API_FN}" "/aws/lambda/${AUDIT_FN}"; do
   LG_ERR=""
