@@ -94,7 +94,11 @@ final class LifeFormCoreTests: XCTestCase {
         if case .success = badState { XCTFail("Mismatched CSRF state must fail") }
 
         let authURL = try oauth.beginGoogleOAuth()
-        let state = URLComponents(url: authURL, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "state" })?.value ?? ""
+        let queryItems = URLComponents(url: authURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        XCTAssertEqual(queryItems.first(where: { $0.name == "identity_provider" })?.value, "Google")
+        XCTAssertEqual(queryItems.first(where: { $0.name == "prompt" })?.value, "select_account")
+        XCTAssertNil(queryItems.first(where: { $0.name == "login_hint" }))
+        let state = queryItems.first(where: { $0.name == "state" })?.value ?? ""
         let ok = await oauth.handleCallback(url: URL(string: "lifeform://auth/callback?code=c2&state=\(state)")!)
         guard case .success(let sess) = ok else { return XCTFail("Valid PKCE callback failed") }
         XCTAssertEqual(sess.email, "ios@example.test")

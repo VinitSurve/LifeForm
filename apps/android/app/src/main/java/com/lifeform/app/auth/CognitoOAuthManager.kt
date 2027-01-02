@@ -164,7 +164,8 @@ class CognitoOAuthManager(
             "&code_challenge=${enc(challenge)}" +
             "&code_challenge_method=S256" +
             "&state=${enc(state)}" +
-            "&identity_provider=Google"
+            "&identity_provider=Google" +
+            "&prompt=select_account"
     }
 
     fun handleCallbackParams(

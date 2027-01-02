@@ -45,7 +45,11 @@ export function buildCognitoAuthorizeUrl(
   config: CognitoPublicConfig,
   codeChallenge: string,
   state: string,
-  options?: { identityProvider?: "Google" | null; screenHint?: "signup" | "login" }
+  options?: {
+    identityProvider?: "Google" | null;
+    screenHint?: "signup" | "login";
+    prompt?: "select_account" | "login" | "none";
+  }
 ): string {
   const params = new URLSearchParams({
     client_id: config.clientId,
@@ -58,6 +62,10 @@ export function buildCognitoAuthorizeUrl(
   });
   if (options?.identityProvider === "Google") {
     params.set("identity_provider", "Google");
+    // Forwarded by Cognito Managed Login to Google so users can always choose an account.
+    params.set("prompt", options.prompt ?? "select_account");
+  } else if (options?.prompt) {
+    params.set("prompt", options.prompt);
   }
   const path = options?.screenHint === "signup" ? "/signup" : "/oauth2/authorize";
   return `https://${config.hostedUiDomain}${path}?${params.toString()}`;

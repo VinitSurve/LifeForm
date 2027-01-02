@@ -52,7 +52,12 @@ describe("AWS Cognito, S3 & CloudFront adapters (Web)", () => {
     expect(url).toContain("https://lifeform-auth.auth.ap-south-1.amazoncognito.com/oauth2/authorize?");
     expect(url).toContain("code_challenge_method=S256");
     expect(url).toContain("identity_provider=Google");
+    expect(url).toContain("prompt=select_account");
+    expect(url).not.toContain("login_hint=");
     expect(url).toContain("state=state-123");
+
+    const hostedUrl = buildCognitoAuthorizeUrl(desc.cognito, "challenge-xyz", "state-456");
+    expect(hostedUrl).not.toContain("prompt=");
 
     expect(buildCognitoLogoutUrl(cognitoConfig)).toContain("/logout?client_id=demo-client-id");
   });

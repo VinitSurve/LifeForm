@@ -68,6 +68,9 @@ class CognitoOAuthTest {
         var nowMs = 1_000_000L
         val mgr = CognitoOAuthManager("lifeform.auth.ap-south-1.amazoncognito.com", "client-1", InMemorySessionStore(), FakeAuthTransport(), clockMs = { nowMs })
         val authUrl = mgr.beginGoogleOAuth()
+        assertEquals("Google", extractParam(authUrl, "identity_provider"))
+        assertEquals("select_account", extractParam(authUrl, "prompt"))
+        assertEquals("", extractParam(authUrl, "login_hint"))
         val state = extractParam(authUrl, "state")
         nowMs += 11 * 60 * 1000L
         val res = mgr.handleCallbackParams("lifeform", "auth", "/callback", mapOf("code" to "abc", "state" to state))
@@ -94,6 +97,9 @@ class CognitoOAuthTest {
         val mgr = CognitoOAuthManager("lifeform.auth.ap-south-1.amazoncognito.com", "client-1", store, transport)
         assertTrue(mgr.isConfigured())
         val authUrl = mgr.beginGoogleOAuth()
+        assertEquals("Google", extractParam(authUrl, "identity_provider"))
+        assertEquals("select_account", extractParam(authUrl, "prompt"))
+        assertEquals("", extractParam(authUrl, "login_hint"))
         val state = extractParam(authUrl, "state")
 
         val ok = mgr.handleCallbackParams("lifeform", "auth", "/callback", mapOf("code" to "code-once", "state" to state))
@@ -117,6 +123,9 @@ class CognitoOAuthTest {
         val transport = FakeAuthTransport()
         val mgr = CognitoOAuthManager("lifeform.auth.ap-south-1.amazoncognito.com", "client-1", store, transport, clockMs = { nowMs })
         val authUrl = mgr.beginGoogleOAuth()
+        assertEquals("Google", extractParam(authUrl, "identity_provider"))
+        assertEquals("select_account", extractParam(authUrl, "prompt"))
+        assertEquals("", extractParam(authUrl, "login_hint"))
         val state = extractParam(authUrl, "state")
         assertTrue(mgr.handleCallbackParams("lifeform", "auth", "/callback", mapOf("code" to "c1", "state" to state)) is OAuthResult.Success)
 

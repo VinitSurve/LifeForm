@@ -165,6 +165,7 @@ public final class CognitoOAuthClient: @unchecked Sendable {
             URLQueryItem(name: "code_challenge_method", value: "S256"),
             URLQueryItem(name: "state", value: state),
             URLQueryItem(name: "identity_provider", value: "Google"),
+            URLQueryItem(name: "prompt", value: "select_account"),
         ]
         return comps.url!
     }
