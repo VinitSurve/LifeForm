@@ -8,9 +8,11 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -208,34 +210,145 @@ fun OverviewScreen(state: AppUiState, viewModel: LifeFormViewModel) {
 }
 
 @Composable
-fun AnatomyScreen() {
-    val systems = listOf(
-        Triple("Cardiovascular", "anatomy/cardiovascular.glb", "Heart & aorta (BodyParts3D · CC BY 4.0)."),
-        Triple("Respiratory", "anatomy/respiratory.glb", "Lungs & trachea (BodyParts3D · CC BY 4.0)."),
-        Triple("Urinary", "anatomy/urinary.glb", "Kidneys, ureters & bladder (BodyParts3D · CC BY 4.0)."),
-    )
-    var selectedIdx by remember { mutableIntStateOf(0) }
-    val current = systems[selectedIdx]
+fun AnatomyScreen(state: AppUiState) {
+    val context = LocalContext.current
+    val bundledSystems = remember {
+        runCatching {
+            val available = context.assets.list("anatomy")?.toSet().orEmpty()
+            val rawManifest = context.assets.open("anatomy/manifest.json").bufferedReader().use { it.readText() }
+            val manifest = com.lifeform.app.domain.AnatomyCatalog.parseManifest(rawManifest)
+            com.lifeform.app.domain.AnatomyCatalog.filterBundledSystems(manifest, available)
+        }.getOrDefault(emptyList())
+    }
 
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    var selectedSysIdx by remember { mutableIntStateOf(0) }
+    var selectedOrganIdx by remember { mutableIntStateOf(0) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+
+    val activeSystem = bundledSystems.getOrNull(selectedSysIdx)
+    val activeOrgan = activeSystem?.organs?.getOrNull(selectedOrganIdx)
+    val coverage = activeSystem?.let { com.lifeform.app.domain.AnatomyCatalog.coverageFor(it) }
+    val linkedMetrics = activeSystem?.let {
+        com.lifeform.app.domain.AnatomyCatalog.metricsForOrgan(
+            bodySystem = it.bodySystem,
+            fmaId = activeOrgan?.fmaId,
+            measurements = state.vault.measurements,
+        )
+    }.orEmpty()
+
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("3D Anatomy Digital Twin", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text(
-            "Generic CC BY 4.0 anatomical reference rendered via Google Filament. Does not reconstruct personal internal anatomy.",
+            "Manifest-driven CC BY 4.0 BodyParts3D atlas via Google Filament. Separate from personal measurements.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            systems.forEachIndexed { idx, (label, _, _) ->
-                FilterChip(selected = selectedIdx == idx, onClick = { selectedIdx = idx }, label = { Text(label) })
+
+        if (activeSystem == null) {
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    "No bundled 3D anatomy assets found in APK assets/anatomy/.",
+                    modifier = Modifier.padding(16.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            return@Column
+        }
+
+        // System Layer Chips (manifest-driven)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            bundledSystems.forEachIndexed { idx, sys ->
+                FilterChip(
+                    selected = selectedSysIdx == idx,
+                    onClick = {
+                        selectedSysIdx = idx
+                        selectedOrganIdx = 0
+                        loadError = null
+                    },
+                    label = { Text(sys.bodySystem.replaceFirstChar { it.uppercase() }) },
+                )
             }
         }
-        ElevatedCard(modifier = Modifier.fillMaxWidth().weight(1f)) {
-            FilamentAnatomyView(assetPath = current.second, modifier = Modifier.fillMaxSize())
+
+        // Organ Selector Chips
+        if (activeSystem.organs.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                activeSystem.organs.forEachIndexed { idx, organ ->
+                    FilterChip(
+                        selected = selectedOrganIdx == idx,
+                        onClick = { selectedOrganIdx = idx },
+                        label = { Text(organ.name, style = MaterialTheme.typography.labelSmall) },
+                    )
+                }
+            }
         }
+
+        ElevatedCard(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            if (loadError != null) {
+                Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    Text("Unable to render ${activeSystem.bodySystem}: $loadError", style = MaterialTheme.typography.bodySmall)
+                }
+            } else {
+                FilamentAnatomyView(
+                    assetPath = activeSystem.androidAssetPath,
+                    onLoadError = { loadError = it },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+
+        // Organ Metadata + Personal Measurement Overlay Card
         ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp)) {
-                Text(current.first, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(current.third, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    activeOrgan?.let { "${it.name} (${it.fmaId})" } ?: activeSystem.anatomyStructure,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    activeOrgan?.description ?: activeSystem.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                coverage?.let {
+                    Text(
+                        "Coverage: ${it.tier} · ${it.summary}${it.limitation?.let { lim -> " ($lim)" } ?: ""}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                Text(
+                    "Personal Measurements (Separate Overlay)",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                val logged = linkedMetrics.filter { it.latest != null }
+                if (logged.isEmpty()) {
+                    Text(
+                        "No linked readings logged yet in your encrypted vault.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    logged.forEach { m ->
+                        Text(
+                            "${m.label}: ${m.latest!!.value} ${m.latest.unit} (${m.count} pt${if (m.count == 1) "" else "s"})",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                Text(
+                    activeSystem.attribution,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

@@ -113,4 +113,28 @@ final class LifeFormCoreTests: XCTestCase {
         XCTAssertTrue(transport.calls.contains(where: { $0.contains("/oauth2/revoke") }))
         XCTAssertNil(store.sessionData)
     }
+
+    func testGlbMeshParserRejectsInvalidHeaderAndParsesRealCardiovascularGlb() throws {
+        XCTAssertThrowsError(try GlbMeshParser.parse(data: Data("not-a-glb".utf8))) { error in
+            XCTAssertEqual(error as? GlbParseError, .invalidHeader)
+        }
+
+        // Verify pure-Swift GLB 2.0 parser against the real CC BY 4.0 cardiovascular.glb asset
+        let pkgRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // LifeFormTests
+            .deletingLastPathComponent() // apps/ios
+            .deletingLastPathComponent() // apps
+            .deletingLastPathComponent() // repo root
+        let glbURL = pkgRoot.appendingPathComponent("assets/anatomy/glb/cardiovascular.glb")
+        let data = try Data(contentsOf: glbURL)
+        let meshes = try GlbMeshParser.parse(data: data)
+
+        XCTAssertEqual(meshes.count, 6)
+        guard let heart = meshes.first(where: { GlbMeshParser.matchOrganName(meshName: $0.name, fmaId: "FMA7088", nodeName: "FMA7088__Heart") }) else {
+            return XCTFail("Expected FMA7088__Heart mesh inside cardiovascular.glb")
+        }
+        XCTAssertGreaterThan(heart.vertexCount, 1000)
+        XCTAssertGreaterThan(heart.triangleCount, 1000)
+        XCTAssertEqual(heart.normals.count, heart.positions.count)
+    }
 }
