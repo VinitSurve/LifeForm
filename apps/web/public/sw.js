@@ -24,10 +24,13 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== "GET") return;
   // Never intercept API, Cognito auth, or AWS S3 encrypted backup requests
+  const host = url.hostname.toLowerCase();
   if (
     url.pathname.startsWith("/api/") ||
-    url.hostname.includes("amazoncognito.com") ||
-    url.hostname.includes("amazonaws.com")
+    host === "amazoncognito.com" ||
+    host.endsWith(".amazoncognito.com") ||
+    host === "amazonaws.com" ||
+    host.endsWith(".amazonaws.com")
   ) {
     return;
   }

@@ -239,7 +239,7 @@ fun AnatomyScreen(state: AppUiState) {
     Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("3D Anatomy Digital Twin", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text(
-            "Manifest-driven CC BY 4.0 BodyParts3D atlas via Google Filament. Separate from personal measurements.",
+            "3 of 8 systems bundled locally (${bundledSystems.size} loaded from manifest · BodyParts3D CC BY 4.0) via Google Filament. Separate from personal measurements.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
