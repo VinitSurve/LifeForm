@@ -251,42 +251,42 @@ export function getSystemCoverageInfo(system: SystemAsset): SystemCoverageInfo {
       return {
         tier: "Full Frame",
         summary: `${count} structural bones (1.66 m simplified frame).`,
-        limitationNote: "Hands, feet, scapulae, and ulnae are simplified or omitted in this BodyParts3D 4.0 subset.",
+        limitationNote: "Hands and feet are omitted in this BodyParts3D 4.0 subset to keep GLB size compact.",
       };
     case "digestive":
       return {
         tier: "Core",
         summary: `${count} GI, hepatobiliary, and pancreatic organs.`,
-        limitationNote: "Sigmoid colon, appendix, and spleen are omitted in this source subset.",
+        limitationNote: "Sigmoid colon and spleen are absent in this source subset.",
       };
     case "cardiovascular":
       return {
         tier: "Core",
-        summary: `${count} central heart and great-vessel structures.`,
-        limitationNote: "Peripheral limb arteries/veins and capillary beds are omitted for mobile performance.",
+        summary: `${count} central heart, great-vessel, and major limb/renal arteries.`,
+        limitationNote: "Capillary beds and minor venous branches are omitted for mobile performance.",
       };
     case "respiratory":
       return {
         tier: "Core",
-        summary: `${count} thoracic airway and lung structures.`,
+        summary: `${count} thoracic airway, main bronchi, and lung structures.`,
         limitationNote: "Larynx and pharynx are not present in this BodyParts3D 4.0 subset.",
       };
     case "urinary":
       return {
         tier: "Core",
-        summary: `${count} upper and lower urinary tract structures.`,
+        summary: `${count} upper and lower urinary tract structures (male reference urethra).`,
       };
     case "nervous":
       return {
         tier: "Partial",
-        summary: `${count} cranial CNS structures.`,
+        summary: `${count} cranial CNS, deep-nuclei, and brainstem structures.`,
         limitationNote: "Spinal cord mesh covers upper cervical segment (~3.5 cm) only; peripheral nerves are absent.",
       };
     case "muscular":
       return {
         tier: "Partial",
-        summary: `${count} thoracic/respiratory muscles.`,
-        limitationNote: "Major limb and trunk muscle groups are not included in this CC BY 4.0 subset.",
+        summary: `${count} thoracic, abdominal, and deep trunk muscles.`,
+        limitationNote: "Major limb muscle groups (biceps, quadriceps, calves, gluteals) are absent in this subset.",
       };
     case "reproductive":
       return {

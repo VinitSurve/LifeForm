@@ -160,7 +160,7 @@ describe("3D anatomy engine: organ matching, camera framing & GPU disposal", () 
         expect(organ.bounds_m).toHaveLength(2);
       }
     }
-    expect(totalOrgans).toBe(53);
+    expect(totalOrgans).toBe(81);
 
     const repro = manifest.assets.find((a) => a.body_system === "reproductive")!;
     expect(getSystemCoverageInfo(repro).tier).toBe("Minimal");

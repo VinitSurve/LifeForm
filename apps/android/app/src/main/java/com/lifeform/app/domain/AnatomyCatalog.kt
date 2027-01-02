@@ -111,13 +111,13 @@ object AnatomyCatalog {
         manifest.assets.filter { availableAssetFiles.contains(it.assetFileName) }
 
     fun coverageFor(system: AnatomySystemRecord): AnatomyCoverageInfo = when (system.bodySystem) {
-        "skeletal" -> AnatomyCoverageInfo("Full Frame", "${system.organs.size} structural bones", "Hands, feet, and scapulae are simplified/omitted in BodyParts3D 4.0.")
-        "cardiovascular" -> AnatomyCoverageInfo("Core", "${system.organs.size} heart & great vessels", "Peripheral limb vessels omitted for mobile LOD.")
-        "respiratory" -> AnatomyCoverageInfo("Core", "${system.organs.size} airways & lungs", "Larynx and pharynx omitted in source subset.")
-        "digestive" -> AnatomyCoverageInfo("Core", "${system.organs.size} GI & hepatobiliary organs", "Sigmoid colon, appendix, and spleen omitted.")
-        "urinary" -> AnatomyCoverageInfo("Core", "${system.organs.size} upper & lower urinary structures")
-        "nervous" -> AnatomyCoverageInfo("Partial", "${system.organs.size} cranial CNS structures", "Spinal cord mesh covers upper cervical segment only.")
-        "muscular" -> AnatomyCoverageInfo("Partial", "${system.organs.size} thoracic muscles", "Major limb/trunk muscle groups absent in subset.")
+        "skeletal" -> AnatomyCoverageInfo("Full Frame", "${system.organs.size} structural bones", "Hands and feet omitted to keep GLB compact.")
+        "cardiovascular" -> AnatomyCoverageInfo("Core", "${system.organs.size} heart, great vessels & major arteries", "Capillary beds and minor veins omitted for mobile LOD.")
+        "respiratory" -> AnatomyCoverageInfo("Core", "${system.organs.size} airways, bronchi & lungs", "Larynx and pharynx omitted in source subset.")
+        "digestive" -> AnatomyCoverageInfo("Core", "${system.organs.size} GI & hepatobiliary organs", "Sigmoid colon and spleen omitted.")
+        "urinary" -> AnatomyCoverageInfo("Core", "${system.organs.size} upper & lower urinary structures (male reference urethra)")
+        "nervous" -> AnatomyCoverageInfo("Partial", "${system.organs.size} cranial CNS & brainstem structures", "Spinal cord mesh covers upper cervical segment only.")
+        "muscular" -> AnatomyCoverageInfo("Partial", "${system.organs.size} thoracic & trunk muscles", "Major limb muscle groups absent in subset.")
         "reproductive" -> AnatomyCoverageInfo("Minimal", "${system.organs.size} structure", "Contains prostate only; non-comprehensive reference.")
         else -> AnatomyCoverageInfo("Partial", "${system.organs.size} structures")
     }

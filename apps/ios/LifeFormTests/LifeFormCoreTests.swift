@@ -133,7 +133,7 @@ final class LifeFormCoreTests: XCTestCase {
         let data = try Data(contentsOf: glbURL)
         let meshes = try GlbMeshParser.parse(data: data)
 
-        XCTAssertEqual(meshes.count, 6)
+        XCTAssertEqual(meshes.count, 14)
         guard let heart = meshes.first(where: { GlbMeshParser.matchOrganName(meshName: $0.name, fmaId: "FMA7088", nodeName: "FMA7088__Heart") }) else {
             return XCTFail("Expected FMA7088__Heart mesh inside cardiovascular.glb")
         }
